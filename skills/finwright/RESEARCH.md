@@ -22,6 +22,8 @@ The full reports from the first pass live in the repository's [research/](../../
 
 - **New listings and single stocks (settled method, moving deals).** Ritter's tables: IPOs bought at the first-day close trailed the market by 20.5% over 3 years (median -25.7%), by 3.3% from the offer price; over 40 times sales they trailed by 58.5%. Lock-ups usually 180 days with a 1% to 3% average drop at expiry. FINRA Rule 5131 bars market orders to buy a new issue before it opens; Rule 2241 sets a 10-day analyst quiet period. FINRA cites 10% of investment assets as the most commonly suggested cap for one stock. Broker IPO programs and their rules change per deal. High confidence on Ritter and the rules, medium on broker pages.
 
+- **Rental underwriting (settled method, dated defaults).** R-20261205-1. HOLD (Chader, Doty, McKissack, McKissack and Papasan, 2013): effective rent = gross less vacancy; NOI = effective rent less expenses (no mortgage); cash flow = NOI less debt service; cap rate on fair market value, not price; cash-on-cash = year-one cash flow / cash in; max offer = value less a 10% discount; lenders count reserves in months of PITI per financed property. Defaults: vacancy 5%, management 10% and maintenance 5% of effective rent (many calculators use gross; fw.py prints its base), leasing half a month a year, insurance 0.5% of value, $15 a month utilities. Dated (2013, US): the dollar allowance, insurance share (storm-state premiums rose a lot since) and the book's example rate and appreciation; no separate capex line. Medium confidence on the defaults, high on the formulas.
+
 ## Open questions
 
 - SimpleFIN Bridge's current price, and whether `extra` carries any holdings (its page timed out).
