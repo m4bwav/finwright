@@ -13,6 +13,7 @@ dollar allowance and the insurance share are dated and light for many markets; r
 """
 from __future__ import annotations
 
+import sys
 from decimal import Decimal, ROUND_HALF_UP
 
 from fw import CENT, DISCLAIMER, FwError, fmt, level_payment, money, pct
@@ -61,20 +62,36 @@ def ratio(num: Decimal, den: Decimal) -> str:
 
 
 def cmd_rental(args) -> None:
-    price = money(args.price)
-    value = money(args.value) if args.value else price
-    rent, rate, down, tax_rate = money(args.rent), money(args.rate), money(args.down), money(args.tax_rate)
-    if price <= 0 or value <= 0:
-        raise FwError("--price and --value must be above zero")
-    if rent < 0 or rate < 0 or tax_rate < 0:
-        raise FwError("--rent, --rate and --tax-rate cannot be negative")
-    if not Decimal(0) <= down <= HUNDRED:
-        raise FwError("--down is a percent between 0 and 100")
-    if args.term <= 0:
-        raise FwError("--term is years above zero")
-    o = {k: money(getattr(args, k)) for k in
-         ("vacancy", "management", "leasing", "maintenance", "insurance", "utilities", "hoa")}
-    repairs, appr = money(args.repairs), money(args.appreciation)
+    big = Decimal("1e12")  # no real deal or rent reaches a trillion dollars
+
+    def num(flag: str, lo: Decimal, hi: Decimal, lo_open: bool = False, hi_open: bool = False) -> Decimal:
+        v = money(getattr(args, flag.lstrip("-").replace("-", "_")))
+        if not v.is_finite() or v < lo or v > hi or (lo_open and v == lo) or (hi_open and v == hi):
+            raise FwError(f"{flag} must be a number {'above' if lo_open else 'from'} {lo} "
+                          f"{'and below' if hi_open else 'to'} {hi}")
+        return v
+
+    price = num("--price", Decimal(0), big, lo_open=True)
+    value = num("--value", Decimal(0), big, lo_open=True) if args.value else price
+    rent = num("--rent", Decimal(0), big)
+    rate = num("--rate", Decimal(0), HUNDRED)
+    if 0 < rate < 1:
+        print(f"warning: --rate {rate} is read as a percent ({rate}% a year); for {rate * 100}% pass "
+              f"--rate {rate * 100}", file=sys.stderr)
+    down = num("--down", Decimal(0), HUNDRED)
+    tax_rate = num("--tax-rate", Decimal(0), HUNDRED)
+    if not 1 <= args.term <= 50:
+        raise FwError("--term is years from 1 to 50")
+    if args.financed < 1:
+        raise FwError("--financed is at least 1 (this property)")
+    o = {k: num(f"--{k}", Decimal(0), HUNDRED) for k in ("vacancy", "management", "maintenance", "insurance")}
+    o["leasing"] = num("--leasing", Decimal(0), Decimal(12))
+    o["utilities"] = num("--utilities", Decimal(0), big)
+    o["hoa"] = num("--hoa", Decimal(0), big)
+    repairs = num("--repairs", Decimal(0), big)
+    appr = num("--appreciation", -HUNDRED, HUNDRED)
+    disc = num("--discount", Decimal(0), HUNDRED, hi_open=True)
+    months = num("--reserve-months", Decimal(0), Decimal(120))
     u = underwrite(price, value, rent, rate, args.term, down, tax_rate, o)
     down_cash = price * down / HUNDRED
     yearly_cf = u["cash_flow"] * 12
@@ -107,11 +124,9 @@ def cmd_rental(args) -> None:
         v = underwrite(price, value, rent, rate, t, down, tax_rate, o)
         print(f"  {t} years: payment {fmt(v['payment'])}, cash flow {fmt(v['cash_flow'])} a month"
               + ("  (negative)" if v["cash_flow"] < 0 else ""))
-    disc = money(args.discount)
     offer = value * (HUNDRED - disc) / HUNDRED
     print(f"Max offer {fmt(offer)} at a {disc}% discount to value; the price "
           f"{'meets' if price <= offer else 'is above'} it")
-    months = money(args.reserve_months)
     print(f"Lender reserves {fmt(u['piti'] * months * args.financed)} = {months} months of PITI and HOA "
           f"{fmt(u['piti'])} x {args.financed} financed propert{'y' if args.financed == 1 else 'ies'}; "
           "the lender sets the months and whether each financed property counts")

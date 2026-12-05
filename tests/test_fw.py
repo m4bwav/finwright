@@ -1057,6 +1057,25 @@ class RentalTests(unittest.TestCase):
         for bad in (["--down", "120"], ["--rent", "-5"], ["--term", "0"]):
             self.assertNotEqual(run(*self.BASE, *bad)[0], 0)
 
+    def test_rejects_non_finite_and_out_of_range(self):
+        bad = [["--price", "1e30"], ["--price", "inf"], ["--rate", "nan"], ["--rent=-inf"], ["--value", "nan"],
+               ["--repairs", "1e30"], ["--hoa", "inf"], ["--utilities", "nan"], ["--reserve-months", "inf"],
+               ["--vacancy", "101"], ["--management", "-1"], ["--maintenance", "150"], ["--insurance", "nan"],
+               ["--leasing", "13"], ["--tax-rate", "101"], ["--appreciation", "-101"], ["--appreciation", "101"],
+               ["--discount", "100"], ["--discount", "-1"], ["--financed", "0"], ["--term", "51"]]
+        for args in bad:
+            code, out, err = run(*self.BASE, *args)
+            self.assertEqual(code, 2, args)
+            self.assertNotIn("Traceback", err, args)
+            self.assertIn("fw.py:", err, args)
+        self.assertIn("Max offer", self.out("--appreciation", "-5", "--discount", "0", "--term", "50"))
+
+    def test_small_rate_warns(self):
+        code, out, err = run(*self.BASE, "--rate", "0.065")
+        self.assertEqual(code, 0)
+        self.assertIn("read as a percent", err)
+        self.assertNotIn("read as a percent", run(*self.BASE)[2])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
