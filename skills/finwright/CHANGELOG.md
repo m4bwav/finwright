@@ -4,6 +4,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261204-1 · 2026-12-04 · After-tax estimate taxes unrealized gains on taxable accounts and the home when a basis is set (0.16.0)
+- because: book harvest (Han & MacFarland, The Book on Tax Strategies for the Savvy Real Estate Investor, ch. 24, 27: gain is figured on basis; home exclusion per IRS Pub 523)
+- files: scripts/fw.py (networth, config set), SKILL.md (step 3), tests/test_fw.py (test_after_tax_gains)
+- Taxable accounts had no tax haircut at all; now they do when taxable_basis is set, and a warning says so when it is not. Household fixture: 183,500 before, 180,500 after.
+
 ### C-20261128-1 · 2026-11-28 · Description names a price CSV and bounce-after-a-drop questions (0.15.4)
 because: T-20261128-1 (outcome-4 skipped the skill in 3 of 3 runs when the user handed over a price CSV for a stock they did not say they held)
 files: SKILL.md (description: "asks about a stock's moves (a price CSV, 'will it bounce after a drop'), or tax on selling shares they hold"; three small trims elsewhere to stay under the listing cut-off), version files. Description 1,533 characters. outcome-4 now 3/3; trigger-9 unchanged at 1/3 (L-023).
