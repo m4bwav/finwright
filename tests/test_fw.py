@@ -1013,5 +1013,69 @@ class MarketsTest(FwTest):
         self.assertIn("appears twice", run("--data", self.d, "market", "stats", str(f))[2])
 
 
+class RentalTests(unittest.TestCase):
+    BASE = ("rental", "--price", "200000", "--rent", "2000", "--rate", "6", "--tax-rate", "2")
+
+    def out(self, *extra):
+        code, out, err = run(*self.BASE, *extra)
+        self.assertEqual(code, 0, err)
+        return out
+
+    def test_hand_computed_case(self):
+        # loan 150,000 at 0.5% a month for 360: 150000*0.005/(1-1.005**-360) = 899.33
+        # effective 1,900; expenses 190 + 83.33 + 95 + 333.33 + 83.33 + 15 = 800; NOI 1,100; cash flow 200.67
+        out = self.out("--repairs", "4800", "--appreciation", "3")
+        self.assertRegex(out, r"Effective rent\s+\$1,900\.00")
+        self.assertRegex(out, r"NOI\s+\$1,100\.00")
+        self.assertRegex(out, r"Mortgage payment\s+-\$899\.33")
+        self.assertRegex(out, r"Cash flow\s+\$200\.67")
+        self.assertIn("Cap rate 6.60%  (yearly NOI / value", out)
+        self.assertIn("the 1% rule passes; a rough screen", out)
+        self.assertIn("Cash-on-cash 4.82% on the down payment $50,000.00; 4.39% with $4,800.00", out)
+        self.assertIn("15 years: payment $1,265.79, cash flow -$165.79", out)
+        self.assertIn("Max offer $180,000.00 at a 10% discount", out)
+        self.assertIn("Lender reserves $7,896.00 = 6 months of PITI and HOA $1,316.00 x 1", out)
+        self.assertIn("10% of effective rent", out)
+        self.assertIn("5% of gross rent", out)
+
+    def test_value_is_the_cap_rate_base(self):
+        out = self.out("--value", "230000", "--financed", "3", "--reserve-months", "2")
+        self.assertIn("Max offer $207,000.00", out)
+        self.assertIn("the price meets it", out)
+        self.assertIn("x 3 financed properties", out)
+
+    def test_edges(self):
+        self.assertRegex(self.out("--rate", "0"), r"Mortgage payment\s+-\$416\.67")  # 150,000 / 360
+        out = self.out("--down", "100")
+        self.assertRegex(out, r"Mortgage payment\s+\$0\.00")
+        self.assertRegex(out, r"Cash flow\s+\$1,100\.00")
+        self.assertIn("Cash-on-cash 6.60%", out)
+        out = self.out("--rent", "0")
+        self.assertIn("the 1% rule fails", out)
+        self.assertIn("(negative: the deal takes a loss", out)
+        self.assertIn("n/a (no cash in)", self.out("--down", "0"))
+        for bad in (["--down", "120"], ["--rent", "-5"], ["--term", "0"]):
+            self.assertNotEqual(run(*self.BASE, *bad)[0], 0)
+
+    def test_rejects_non_finite_and_out_of_range(self):
+        bad = [["--price", "1e30"], ["--price", "inf"], ["--rate", "nan"], ["--rent=-inf"], ["--value", "nan"],
+               ["--repairs", "1e30"], ["--hoa", "inf"], ["--utilities", "nan"], ["--reserve-months", "inf"],
+               ["--vacancy", "101"], ["--management", "-1"], ["--maintenance", "150"], ["--insurance", "nan"],
+               ["--leasing", "13"], ["--tax-rate", "101"], ["--appreciation", "-101"], ["--appreciation", "101"],
+               ["--discount", "100"], ["--discount", "-1"], ["--financed", "0"], ["--term", "51"]]
+        for args in bad:
+            code, out, err = run(*self.BASE, *args)
+            self.assertEqual(code, 2, args)
+            self.assertNotIn("Traceback", err, args)
+            self.assertIn("fw.py:", err, args)
+        self.assertIn("Max offer", self.out("--appreciation", "-5", "--discount", "0", "--term", "50"))
+
+    def test_small_rate_warns(self):
+        code, out, err = run(*self.BASE, "--rate", "0.065")
+        self.assertEqual(code, 0)
+        self.assertIn("read as a percent", err)
+        self.assertNotIn("read as a percent", run(*self.BASE)[2])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

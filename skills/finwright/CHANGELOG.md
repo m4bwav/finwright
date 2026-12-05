@@ -4,6 +4,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261205-1 · 2026-12-05 · `rental` underwrites a rental purchase (0.17.0)
+- because: book harvest (Chader, Doty, McKissack, McKissack and Papasan, HOLD: How to Find, Buy, and Rent Houses for Wealth, ch. 5-9, 13); R-20261205-1
+- files: scripts/fw_rental.py (new; every numeric flag bounded and finite, a rate under 1 warns), scripts/fw.py (registers it), SKILL.md (Other jobs), AGENTS.md, tests/test_fw.py (RentalTests), version files
+- finwright tracked a home but could not say whether a rental would pay. Now one pipeline prints effective rent, seven expense lines with their bases, NOI, payment, cash flow, cap rate on value, the 1% screen, cash-on-cash with and without repairs, year-one total return, 15 vs 30 years, max offer and lender reserves. Held-out deal: 0 of 6 checks before, 6 of 6 after.
+
 ### C-20261204-1 · 2026-12-04 · After-tax estimate taxes unrealized gains on taxable accounts and the home when a basis is set (0.16.0)
 - because: book harvest (Han & MacFarland, The Book on Tax Strategies for the Savvy Real Estate Investor, ch. 24, 27: gain is figured on basis; home exclusion per IRS Pub 523)
 - files: scripts/fw.py (networth, config set), SKILL.md (step 3), tests/test_fw.py (test_after_tax_gains)
