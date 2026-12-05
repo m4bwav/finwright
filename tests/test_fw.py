@@ -91,6 +91,27 @@ class FwTest(unittest.TestCase):
         self.assertEqual(Decimal(nw["after_tax_estimate"]), Decimal("183500"))
         self.assertEqual(Decimal(nw["unvested_not_counted"]), Decimal("4000"))
 
+    def test_after_tax_gains(self):
+        self.household()
+        nw = json.loads(self.fw("networth", "--json"))
+        self.assertTrue(any("taxable_basis" in w for w in nw["warnings"]))
+        self.fw("config", "set", "taxable_basis", "12000")
+        self.fw("config", "set", "home_basis", "20000")
+        nw = json.loads(self.fw("networth", "--json"))
+        # taxable gain 8000*0.15=1200; home 300000*0.94-20000-250000=12000 -> 1800; 183500-3000
+        self.assertEqual(Decimal(nw["after_tax_estimate"]), Decimal("180500"))
+        self.assertFalse(any("taxable_basis" in w for w in nw["warnings"]))
+        self.fw("config", "set", "taxable_basis", "30000")  # loss: no tax, no credit
+        self.fw("config", "set", "home_basis", "200000")
+        nw = json.loads(self.fw("networth", "--json"))
+        self.assertEqual(Decimal(nw["after_tax_estimate"]), Decimal("183500"))
+        self.fw("config", "set", "taxable_basis", "none")
+        nw = json.loads(self.fw("networth", "--json"))
+        self.assertTrue(any("taxable_basis" in w for w in nw["warnings"]))
+        self.fw("config", "set", "taxable_basis", "12345")
+        nw = json.loads(self.fw("networth", "--json"))
+        self.assertEqual(nw["assumptions"]["gains_tax"], "1148.25")
+
     def test_latest_balance_wins_and_as_of(self):
         self.household()
         self.fw("balance", "set", "checking", "6000", "--as-of", "2026-10-10")

@@ -23,7 +23,7 @@ import urllib.request
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, getcontext
 from pathlib import Path
 
-VERSION = "0.15.4"
+VERSION = "0.16.0"
 getcontext().prec = 28
 CENT = Decimal("0.01")
 DISCLAIMER = ("Use at your own risk: guidance from your own records and published research, not a licensed "
@@ -55,6 +55,10 @@ FILES = {
 DEFAULT_CONFIG = {
     "after_tax_rate": "0.22",
     "home_selling_cost_pct": "0.06",
+    "cap_gains_rate": "0.15",
+    "taxable_basis": None,
+    "home_basis": None,
+    "home_exclusion": "250000",
     "targets": {},
     "stale_days": {},
     "birth_year": None,
@@ -355,14 +359,16 @@ def cmd_config_set(args) -> None:
             raise FwError(f"asset class must be one of {sorted(ASSET_CLASSES)}")
         cfg["targets"][cls] = str(money(share))
         shown = f"target {cls}={share}"
-    elif key in ("after_tax_rate", "home_selling_cost_pct"):
-        cfg[key] = str(money(val))
+    elif key in ("after_tax_rate", "home_selling_cost_pct", "cap_gains_rate", "taxable_basis", "home_basis",
+                 "home_exclusion"):
+        cfg[key] = None if key in ("taxable_basis", "home_basis") and val.lower() == "none" else str(money(val))
         shown = f"{key}={val}"
     elif key == "birth_year":
         cfg[key] = int(val)
         shown = f"birth_year={val}"
     else:
-        raise FwError("key must be after_tax_rate, home_selling_cost_pct, birth_year or target")
+        raise FwError("key must be after_tax_rate, home_selling_cost_pct, cap_gains_rate, taxable_basis, "
+                      "home_basis, home_exclusion, birth_year or target")
     (d / "config.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     log_method(d, f"config {shown}")
     print(f"set {shown} (logged in methods.log; history before today used the old method)")
@@ -541,15 +547,34 @@ def compute_networth(d: Path, as_of: dt.date) -> dict:
     rate = Decimal(str(cfg["after_tax_rate"]))
     sell = Decimal(str(cfg["home_selling_cost_pct"]))
     after_tax = total - by_type.get("tax_deferred", Decimal(0)) * rate - by_type.get("real_estate", Decimal(0)) * sell
+    # Gains are taxed on what was paid, not on value (Han & MacFarland, The Book on Tax Strategies, ch. 24, 27;
+    # home exclusion from IRS Pub 523). Without a basis the gain is left untaxed and the report says so.
+    cg = Decimal(str(cfg["cap_gains_rate"] if cfg.get("cap_gains_rate") is not None else "0.15"))
+    tax_notes, gains_tax = [], Decimal(0)
+    taxable = by_type.get("taxable", Decimal(0))
+    if taxable:
+        if cfg.get("taxable_basis") is None:
+            tax_notes.append("after-tax estimate leaves gains in taxable accounts untaxed: set taxable_basis "
+                             "(total cost basis) with `config set taxable_basis AMOUNT`")
+        else:
+            gains_tax += max(taxable - Decimal(str(cfg["taxable_basis"])), Decimal(0)) * cg
+    home = by_type.get("real_estate", Decimal(0))
+    if home and cfg.get("home_basis") is not None:
+        excl = Decimal(str(cfg["home_exclusion"] if cfg.get("home_exclusion") is not None else "0"))
+        gain = home * (1 - sell) - Decimal(str(cfg["home_basis"])) - excl
+        gains_tax += max(gain, Decimal(0)) * cg
+    gains_tax = gains_tax.quantize(CENT)
+    after_tax -= gains_tax
     return {
         "as_of": as_of.isoformat(),
         "total": str(total), "assets": str(assets), "liabilities": str(liabilities),
         "liquid": str(liquid), "investable": str(investable), "after_tax_estimate": str(after_tax),
         "unvested_not_counted": str(by_type.get("unvested", Decimal(0))),
         "by_type": {t: str(v) for t, v in sorted(by_type.items())},
-        "assumptions": {"after_tax_rate": str(rate), "home_selling_cost_pct": str(sell)},
+        "assumptions": {"after_tax_rate": str(rate), "home_selling_cost_pct": str(sell),
+                        "cap_gains_rate": str(cg), "gains_tax": str(gains_tax)},
         "lines": lines,
-        "warnings": stale_warnings(d, cfg, as_of) + bond_notes,
+        "warnings": stale_warnings(d, cfg, as_of) + bond_notes + tax_notes,
         "version": VERSION,
     }
 
@@ -599,7 +624,9 @@ def cmd_networth(args) -> None:
     print(f"  Liquid net worth     {fmt(D(nw['liquid'])):>16}   cash + taxable + savings bonds - debts other than the mortgage")
     print(f"  Investable assets    {fmt(D(nw['investable'])):>16}   cash + brokerage + retirement + HSA + savings bonds")
     print(f"  After-tax estimate   {fmt(D(nw['after_tax_estimate'])):>16}   tax-deferred x (1 - {nw['assumptions']['after_tax_rate']}),"
-          f" home less {pct(D(nw['assumptions']['home_selling_cost_pct']))} selling cost")
+          f" home less {pct(D(nw['assumptions']['home_selling_cost_pct']))} selling cost"
+          + (f", less {fmt(D(nw['assumptions']['gains_tax']))} capital gains tax"
+             if D(nw['assumptions'].get('gains_tax', '0')) else ""))
     if D(nw["unvested_not_counted"]):
         print(f"  Unvested (not counted) {fmt(D(nw['unvested_not_counted'])):>14}")
     print("  By type:")
