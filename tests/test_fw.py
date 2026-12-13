@@ -1037,6 +1037,18 @@ class RentalTests(unittest.TestCase):
         self.assertIn("Lender reserves $7,896.00 = 6 months of PITI and HOA $1,316.00 x 1", out)
         self.assertIn("10% of effective rent", out)
         self.assertIn("5% of gross rent", out)
+        # 1,100 / 899.33 = 1.22
+        self.assertIn("Debt service coverage 1.22 (NOI / mortgage payment); below the lender minimum 1.25", out)
+
+    def test_lease_rent_gap(self):
+        # leases 1,800: effective 1,710; expenses 171 + 75 + 85.50 + 333.33 + 83.33 + 15 = 763.17
+        # NOI 946.83, cash flow 47.50; NOI drop 153.17*12 = 1,838 at 6.6% cap = 27,848.48
+        out = self.out("--lease-rent", "1800", "--min-dscr", "1.2")
+        self.assertIn("meets the lender minimum 1.2", out)
+        self.assertIn("Loss to lease $200.00 a month, $2,400.00 a year; on the leases NOI is $946.83 "
+                      "and cash flow $47.50", out)
+        self.assertIn("the gap is worth $27,848.48 of value", out)
+        self.assertIn("The leases meet the stated rent", self.out("--lease-rent", "2000"))
 
     def test_value_is_the_cap_rate_base(self):
         out = self.out("--value", "230000", "--financed", "3", "--reserve-months", "2")

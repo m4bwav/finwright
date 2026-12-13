@@ -4,6 +4,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261212-1 · 2026-12-12 · `rental` checks the stated rent against the leases and debt service coverage (0.18.0)
+- because: book harvest (Ken McElroy, The Advanced Guide to Real Estate Investing, ch. 4, 7, 8)
+- files: scripts/fw_rental.py (`--lease-rent`, `--min-dscr`), SKILL.md (Buying a rental), tests/test_fw.py (RentalTests), version files
+- `rental` trusted one rent figure. Now it nets the signed leases against the seller's stated rent (loss to lease, NOI and cash flow on the leases, the gap valued at the cap rate) and prints debt service coverage against a lender minimum. Held-out deal (350,000, stated 2,800, leases 2,500): before, one positive-looking line set; after, cash flow on the leases -430.43 a month, coverage 0.88 below 1.25, gap worth 55,133.70.
+
 ### C-20261205-1 · 2026-12-05 · `rental` underwrites a rental purchase (0.17.0)
 - because: book harvest (Chader, Doty, McKissack, McKissack and Papasan, HOLD: How to Find, Buy, and Rent Houses for Wealth, ch. 5-9, 13); R-20261205-1
 - files: scripts/fw_rental.py (new; every numeric flag bounded and finite, a rate under 1 warns), scripts/fw.py (registers it), SKILL.md (Other jobs), AGENTS.md, tests/test_fw.py (RentalTests), version files
