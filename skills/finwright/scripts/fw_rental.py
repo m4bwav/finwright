@@ -92,6 +92,8 @@ def cmd_rental(args) -> None:
     appr = num("--appreciation", -HUNDRED, HUNDRED)
     disc = num("--discount", Decimal(0), HUNDRED, hi_open=True)
     months = num("--reserve-months", Decimal(0), Decimal(120))
+    lease = num("--lease-rent", Decimal(0), big) if args.lease_rent else None
+    min_dscr = num("--min-dscr", Decimal(0), Decimal(10))
     u = underwrite(price, value, rent, rate, args.term, down, tax_rate, o)
     down_cash = price * down / HUNDRED
     yearly_cf = u["cash_flow"] * 12
@@ -119,6 +121,26 @@ def cmd_rental(args) -> None:
     total = yearly_cf + growth + principal
     print(f"  Year-one total return {fmt(total)} = cash flow {fmt(yearly_cf)} + appreciation {fmt(growth)} "
           f"({appr}% of value) + principal paid {fmt(principal)}; {ratio(total, down_cash + repairs)} of cash in")
+    if u["payment"] > 0:
+        dscr = u["noi"] / u["payment"]
+        print(f"  Debt service coverage {dscr.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)} (NOI / mortgage "
+              f"payment); {'meets' if dscr >= min_dscr else 'below'} the lender minimum {min_dscr}"
+              + ("" if dscr >= min_dscr else ": expect a smaller loan or more cash down"))
+    if lease is not None:
+        lu = underwrite(price, value, lease, rate, args.term, down, tax_rate, o)
+        gap = rent - lease
+        print(f"Leases against the stated rent: leases {fmt(lease)}, stated {fmt(rent)} a month")
+        if gap > 0:
+            cap = u["noi"] * 12 / value
+            hit = (u["noi"] - lu["noi"]) * 12 / cap if cap > 0 else None
+            print(f"  Loss to lease {fmt(gap)} a month, {fmt(gap * 12)} a year; on the leases NOI is "
+                  f"{fmt(lu['noi'])} and cash flow {fmt(lu['cash_flow'])} a month"
+                  + ("  (negative)" if lu["cash_flow"] < 0 else ""))
+            if hit is not None:
+                print(f"  At the {pct(cap)} cap rate the gap is worth {fmt(hit)} of value: "
+                      "pay for the leases in place, not the stated rent")
+        else:
+            print("  The leases meet the stated rent; check them against the rent roll and bank deposits")
     print("15- against 30-year loan")
     for t in (15, 30):
         v = underwrite(price, value, rent, rate, t, down, tax_rate, o)
@@ -153,6 +175,8 @@ def add_parsers(sub) -> None:
     s.add_argument("--insurance", default="0.5", help="yearly percent of value (default 0.5, dated: get a quote)")
     s.add_argument("--utilities", default="15", help="monthly vacancy utilities allowance (default 15, dated)")
     s.add_argument("--hoa", default="0", help="monthly HOA and other")
+    s.add_argument("--lease-rent", help="monthly rent on the signed leases, to check the stated --rent against")
+    s.add_argument("--min-dscr", default="1.25", help="lender minimum debt service coverage (default 1.25)")
     s.add_argument("--discount", default="10", help="target discount to value for the max offer (default 10)")
     s.add_argument("--reserve-months", default="6", help="months of PITI a lender wants in reserve (default 6)")
     s.add_argument("--financed", type=int, default=1, help="financed properties the reserves cover (default 1)")
