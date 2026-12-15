@@ -4,7 +4,8 @@ after this drop" get counts and ranges instead of guesses.
 `market stats` prints returns over windows, realized volatility, drawdown from the high, the last gap, an
 after-hours change, distance from an IPO price, volume against its average and moving averages. `market bounce`
 counts how often a drop of at least X% in this ticker (and in a benchmark file) was followed by an up close after
-1, 2 and 5 trading days. `market range` bootstraps next-N-day returns from the ticker's own daily returns with a
+1, 2 and 5 trading days, with a 95% Wilson range on each share, and calls it a coin flip when that range holds the
+share of all days that were up. `market range` bootstraps next-N-day returns from the ticker's own daily returns with a
 seed, in blocks of five days. `market sale` gives the holding period, the wash-sale window and the gain or loss of a lot.
 
 Input is a CSV with a header holding at least `date` and `close` (and optionally `open`, `high`, `low`,
@@ -34,6 +35,7 @@ from fw import DISCLAIMER, VERSION, FwError, data_dir, fmt, money, parse_date, t
 THIN = 30            # our number: fewer past cases than this and a base rate is called thin
 TRADING_DAYS = 252   # annualising factor for daily volatility
 BLOCK = 5            # our number: days per bootstrap block (a trading week)
+Z95 = 1.96           # two-sided 95% normal quantile, for the Wilson range on a count
 WINDOWS = (("1 day", 1), ("5 days", 5), ("1 month", 21), ("3 months", 63), ("1 year", 252))
 TIINGO = "https://api.tiingo.com/tiingo/daily/{}/prices"
 KEY_SERVICE, KEY_USER = "finwright", "tiingo"
@@ -123,6 +125,17 @@ def stats(rows: list[dict], ipo_price: Decimal | None = None, after_hours: Decim
     return out
 
 
+def wilson(k: int, n: int, z: float = Z95) -> tuple[float, float]:
+    """Wilson score range for k of n (Wilson 1927): stays inside 0..1 and stays honest for small n, where the plain
+    p +/- z*sqrt(p(1-p)/n) does neither. 7 of 10 gives about 0.40 to 0.89."""
+    if n <= 0:
+        return 0.0, 1.0
+    p, z2 = k / n, z * z
+    mid = (p + z2 / (2 * n)) / (1 + z2 / n)
+    half = z * math.sqrt(p * (1 - p) / n + z2 / (4 * n * n)) / (1 + z2 / n)
+    return max(0.0, mid - half), min(1.0, mid + half)
+
+
 def bounce(rows: list[dict], drop: float, horizons=(1, 2, 5)) -> dict:
     """After each day whose close fell at least `drop` (0.05 = 5%), how often was the close `h` days later higher."""
     rets = returns(rows)
@@ -132,10 +145,15 @@ def bounce(rows: list[dict], drop: float, horizons=(1, 2, 5)) -> dict:
     res["events"] = len(idx)
     for h in horizons:
         fwd = [float(closes[i + h] / closes[i]) - 1 for i in idx if i + h < len(closes)]
-        res["horizons"][h] = {"n": len(fwd), "up": sum(1 for f in fwd if f > 0),
-                              "median": statistics.median(fwd) if fwd else None}
+        up = sum(1 for f in fwd if f > 0)
+        res["horizons"][h] = {"n": len(fwd), "up": up, "median": statistics.median(fwd) if fwd else None,
+                              "range": wilson(up, len(fwd))}
     allfwd = {h: [float(closes[i + h] / closes[i]) - 1 for i in range(len(closes) - h)] for h in horizons}
     res["base"] = {h: (sum(1 for f in v if f > 0) / len(v) if v else None) for h, v in allfwd.items()}
+    # A pattern only where the drop cases' range leaves out the any-day share; consecutive drop days overlap,
+    # so the range is if anything too narrow and this errs toward calling a pattern, never away from it.
+    res["differs"] = [h for h, v in res["horizons"].items() if v["n"] >= THIN and res["base"][h] is not None
+                      and not v["range"][0] <= res["base"][h] <= v["range"][1]]
     return res
 
 
@@ -279,11 +297,19 @@ def _print_bounce(label: str, b: dict) -> None:
     for h, v in b["horizons"].items():
         base = b["base"][h]
         if v["n"]:
-            print(f"  {h} day{'s' if h > 1 else ''} later: up {v['up']} of {v['n']} ({v['up'] / v['n'] * 100:.0f}%), "
-                  f"median {pc(v['median'])}; any day in the file: up {base * 100:.0f}%")
+            lo, hi = v["range"]
+            print(f"  {h} day{'s' if h > 1 else ''} later: up {v['up']} of {v['n']} ({v['up'] / v['n'] * 100:.0f}%, "
+                  f"95% range {lo * 100:.0f}-{hi * 100:.0f}%), median {pc(v['median'])}; "
+                  f"any day in the file: up {base * 100:.0f}%")
     n = min((v["n"] for v in b["horizons"].values()), default=0)
     if n < THIN:
         print(f"  Thin sample: {n} cases is too few to tell a pattern from chance (we want {THIN} or more).")
+    if b["differs"]:
+        days = ", ".join(str(h) for h in b["differs"])
+        print(f"  Differs from any day at {days} day(s) later: the 95% range leaves out the any-day share. "
+              "Still past moves in one file; overlapping drop days make the range look surer than it is.")
+    elif b["events"]:
+        print("  Coin flip on this evidence: every 95% range includes the any-day share (or the sample is thin).")
 
 
 def cmd_bounce(args) -> None:
@@ -293,7 +319,8 @@ def cmd_bounce(args) -> None:
     _print_bounce(args.symbol.upper() if args.symbol else Path(args.prices).stem, bounce(read_prices(args.prices), drop))
     if args.benchmark:
         _print_bounce(f"Benchmark {Path(args.benchmark).stem}", bounce(read_prices(args.benchmark), drop))
-    print("  A share near 50% is a coin flip, whatever the story. " + NOT_ADVICE + " Command: fw.py market bounce")
+    print("  A share whose 95% range holds the any-day share is a coin flip, whatever the story. " + NOT_ADVICE
+          + " Command: fw.py market bounce")
 
 
 def cmd_range(args) -> None:
