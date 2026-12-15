@@ -980,6 +980,43 @@ class MarketsTest(FwTest):
         self.assertIn("Thin sample", out)
         self.assertIn("Benchmark zzzt", out)
 
+    def test_bounce_wilson_range_and_coin_flip(self):
+        import fw_markets
+        lo, hi = fw_markets.wilson(7, 10)
+        self.assertEqual((round(lo, 3), round(hi, 3)), (0.397, 0.892))
+        lo, hi = fw_markets.wilson(26, 40)
+        self.assertEqual((round(lo, 3), round(hi, 3)), (0.495, 0.779))
+        self.assertEqual(fw_markets.wilson(0, 0), (0.0, 1.0))
+        self.assertEqual(fw_markets.wilson(0, 5)[0], 0.0)
+        self.assertEqual(fw_markets.wilson(5, 5)[1], 1.0)
+        # 40 drops of 10%, each followed by a rise: a bounce the range cannot miss
+        closes = []
+        for _ in range(40):
+            closes += [100, 90, 95, 96, 97, 98]
+        f = self.prices(closes)
+        b = fw_markets.bounce(fw_markets.read_prices(f), 0.05)
+        self.assertEqual((b["horizons"][1]["n"], b["horizons"][1]["up"]), (40, 40))
+        self.assertEqual(b["differs"], [1, 2, 5])
+        out = self.fw("market", "bounce", f, "--drop", "5")
+        self.assertIn("up 40 of 40 (100%, 95% range 91-100%)", out)
+        self.assertIn("Differs from any day at 1, 2, 5 day(s) later", out)
+        self.assertNotIn("Coin flip on this evidence", out)
+        # half the drops rise next day and half fall, on a file where most days rise: inside the range
+        closes, c = [100.0], 100.0
+        for i in range(40):
+            for r in (-0.10, 0.01 if i % 2 else -0.01, 0.01, -0.01, 0.01, 0.01):
+                c *= 1 + r
+                closes.append(round(c, 4))
+        f = self.prices(closes, name="flip.csv")
+        b = fw_markets.bounce(fw_markets.read_prices(f), 0.05)
+        self.assertEqual((b["horizons"][1]["n"], b["horizons"][1]["up"]), (40, 20))
+        self.assertNotIn(1, b["differs"])
+        self.assertIn("up 20 of 40 (50%, 95% range 35-65%)", self.fw("market", "bounce", f, "--drop", "5"))
+        # a thin sample is never called a pattern
+        f = self.prices([100, 90, 95, 96, 97, 98, 99, 80, 79, 85, 86, 87, 88], name="thin.csv")
+        self.assertEqual(fw_markets.bounce(fw_markets.read_prices(f), 0.05)["differs"], [])
+        self.assertIn("Coin flip on this evidence", self.fw("market", "bounce", f, "--drop", "5"))
+
     def test_range_is_seeded_and_ordered(self):
         f = self.prices([100 + (i % 7) - 3 for i in range(60)])
         a = self.fw("market", "range", f, "--days", "5", "--paths", "500", "--seed", "7")

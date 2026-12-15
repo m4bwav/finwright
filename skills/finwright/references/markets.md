@@ -13,7 +13,7 @@ fw.py reads a daily price CSV with a header holding `date` and `close` (or `adj 
 ## Commands
 
 - `FW market stats <csv> --symbol <ticker> [--ipo-price P] [--after-hours P]`: returns over 1 day, 5 days, 1, 3 and 12 months; realized volatility annualised with the square root of 252 and the typical daily move; high, low and drawdown; the last gap; an after-hours price against the close; distance from the IPO price; volume against its prior 20-day average; 20, 50 and 200-day moving averages.
-- `FW market bounce <csv> --drop 5 [--benchmark <index csv>]`: every day that closed down at least 5%, and how many were higher 1, 2 and 5 trading days later, with the median move, next to the share of all days that were up. Under 30 cases it says the sample is thin.
+- `FW market bounce <csv> --drop 5 [--benchmark <index csv>]`: every day that closed down at least 5%, and how many were higher 1, 2 and 5 trading days later, with a 95% range on that share (Wilson score interval) and the median move, next to the share of all days that were up. Under 30 cases it says the sample is thin. It calls a coin flip when every range includes the any-day share, and names the horizons where the range leaves it out.
 - `FW market range <csv> --days 5 [--paths 5000 --seed 1]`: a seeded bootstrap in five-day blocks of the ticker's own daily returns: the 5th to 95th percentile of the next N days and the share of resamples that ended higher. Needs at least 30 returns.
 - `FW market sale --bought D --cost C --shares N --price P [--sold D] [--bought-again D ...]`: gain or loss, short or long term (long-term means held more than one year) and the date it turns long-term, the 61-day wash-sale window and any listed purchase inside it.
 - Sizing: `FW position <amount> --symbol <ticker>` (concentration bands against investable assets; see [new-listings.md](new-listings.md)).
@@ -27,7 +27,7 @@ fw.py reads a daily price CSV with a header holding `date` and `close` (or `adj 
 ## How to answer "will it go up / bounce / fall"
 
 1. Run `market stats` and `market bounce` (with a broad-index benchmark when the user has one) and `market range` for the horizon they asked about.
-2. Lead with the count: "of N past drops this size, M were higher two days later (P%); any day: Q%". If P is within about ten points of 50% or N is under 30, say it is a coin flip on this evidence. Never present a coin flip as a likely outcome.
+2. Lead with the count and its range: "of N past drops this size, M were higher two days later (P%, 95% range L to H%); any day: Q%". If that range includes Q, or N is under 30, say it is a coin flip on this evidence, even when P looks far from 50%: 26 of 40 is 65% but its range of about 50 to 78% still holds a 53% any-day share. Compare with Q, never with 50%: a stock that rose on 56% of all days and on 60% of days after a drop shows no bounce. Consecutive drop days overlap, so a range that excludes Q is a lead to name with its count, not proof. Never present a coin flip as a likely outcome.
 3. Give the range as amounts in the user's own position ("a 5-to-95 range of roughly -12% to +11% over five days, about $X either way on your holding"), per rule 17. No risk labels.
 4. Scenarios, each with its evidence and what would prove it wrong (a close back above the prior high; earnings; lock-up date from `FW ipo`).
 5. Advice per rule 15: what you would do in their place, sized with `FW position` against investable assets; a sale with `market sale` for the tax side, never an order. Name what flips the call.
