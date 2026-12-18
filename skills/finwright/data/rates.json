@@ -1,12 +1,31 @@
 {
   "_about": "Time-sensitive numbers fw.py uses. Every entry carries its source and the date it was checked. fw.py check reports a PROBLEM once a next_change date has passed; refresh the skill (evergreen-refresh) then update this file.",
-  "checked": "2026-11-01",
+  "checked": "2026-12-18",
   "next_change": {
     "i_bond_rate": {"date": "2027-05-01", "what": "I bond and EE bond rates for May 2027 to Oct 2027 issues"},
-    "limits_2027": {"date": "2026-11-15", "what": "IRS 2027 401k, IRA and HSA limits (IRA/401k usually announced Oct to Nov; HSA was due May 2026)"},
-    "sb_value_files": {"date": "2026-12-01", "what": "Treasury savings bond value files cover redemption months through 2026-11; the next semiannual release extends them"}
+    "limits_2028": {"date": "2027-11-15", "what": "IRS 2028 401k and IRA limits (usually announced Oct to Nov); HSA 2028 due about May 2027"},
+    "sb_value_files": {"date": "2027-06-01", "what": "Treasury savings bond value files cover redemption months through 2027-05 (checked 2026-12-18); the next semiannual release extends them"}
   },
   "limits": {
+    "2027": {
+      "source": "https://www.irs.gov/newsroom/401k-limit-increases-to-25500-for-2027-ira-limit-remains-7500 (IR-2026-136, Notice 2026-66); HSA Rev. Proc. 2026-24 (https://www.irs.gov/pub/irs-drop/rp-26-24.pdf)",
+      "checked": "2026-12-18",
+      "values": {
+        "401k_403b_457_tsp_deferral": "25500",
+        "401k_catch_up_age_50_plus": "8500",
+        "401k_catch_up_age_60_to_63": "11750",
+        "ira_contribution": "7500",
+        "ira_catch_up_age_50_plus": "1100",
+        "hsa_self_only": "4500",
+        "hsa_family": "9000",
+        "hsa_catch_up_age_55_plus": "1000",
+        "savings_bond_purchase_per_series": "10000"
+      },
+      "notes": [
+        "The 415(c) annual additions limit for 2027 is in Notice 2026-66 but was not read on this refresh; take it from the notice, do not guess.",
+        "Roth catch-up for prior-year FICA wages over the threshold applies under final regs from 2027 (SECURE 2.0 s.603)."
+      ]
+    },
     "2026": {
       "source": "https://www.irs.gov/newsroom/401k-limit-increases-to-24500-for-2026-ira-limit-increases-to-7500 (IR-2025-111, Notice 2025-67); HSA Rev. Proc. 2025-19",
       "checked": "2026-10-12",

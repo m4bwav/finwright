@@ -7,7 +7,7 @@ Read this when the user asks which app, MCP server or AI feature to use, or whet
 - **Perplexity** account linking, 2026-04-09.
 - **ChatGPT Personal Finance**, 2026-05-15: US Pro preview, with an Intuit tie-in planned. It follows OpenAI's purchase of Roi.
 - **Gemini** reads Plaid-linked accounts through Google Wallet.
-- **Claude**: an unannounced "Claude Money" section was spotted in the iOS app around 2026-09-14. Watch it.
+- **Claude Personal Finance**, 2026-11-05: US beta for paid plans, read-only through Plaid (cannot move money); bank and card transactions, investments not confirmed. Spotted earlier as "Claude Money". Like the others, it answers questions; finwright keeps the ledger, the Decimal math and the history on disk.
 - **anthropics/financial-services** (about 39.6k stars) is professional tooling (comps, LBOs, KYC). Nothing in it covers a person's own accounts.
 
 ## MCP servers worth knowing
@@ -24,7 +24,7 @@ Read this when the user asks which app, MCP server or AI feature to use, or whet
 | hledger-mcp (65, `--read-only`), beanquery-mcp (53) | community | Query a plain-text ledger. A good fit if the user moves records to hledger or Beancount. |
 | Ghostfolio, Wealthfolio | shipped with the app | Portfolio trackers. Ghostfolio's "restricted view" hides dollar amounts. |
 
-Plaid's own two MCP servers are developer tools (dashboard and sandbox), not a way to read a person's own accounts. No personal-finance Claude skill has real adoption (none found above about 10 stars). Nothing covers TreasuryDirect savings bonds. That gap is the reason fw.py's bond valuation exists.
+Plaid's own two MCP servers are developer tools (dashboard and sandbox), not a way to read a person's own accounts. No personal-finance Claude skill has real adoption (no candidate above about 10 stars). Nothing covers TreasuryDirect savings bonds. That gap is the reason fw.py's bond valuation exists.
 
 ## Net worth and portfolio apps
 
@@ -58,7 +58,7 @@ Praise goes to pulling scattered accounts together. Complaints are about arithme
 
 ## Watch list for each refresh
 
-- Claude Money: launch date, data provider, whether it is read-only.
+- Claude Personal Finance: whether it reaches brokerage and 401k holdings, and plans beyond the US beta.
 - ChatGPT Personal Finance reaching Plus users.
 - Copilot Money's official MCP leaving the waitlist.
 - Official YNAB or Lunch Money MCP servers.
