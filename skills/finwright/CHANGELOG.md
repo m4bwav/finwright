@@ -4,6 +4,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261218-1 · 2026-12-18 · 2027 contribution limits; Claude Personal Finance in the landscape
+- because: R-20261218-1
+- files: data/rates.json (limits 2027, next_change), references/landscape.md (Big AI vendors; Watch list)
+- `fw.py limits --year 2027` now answers; the 415(c) figure is left out until read from Notice 2026-66. The landscape lists Claude Personal Finance as launched and read-only.
+
 ### C-20261212-1 · 2026-12-12 · `rental` checks the stated rent against the leases and debt service coverage (0.18.0)
 - because: book harvest (Ken McElroy, The Advanced Guide to Real Estate Investing, ch. 4, 7, 8)
 - files: scripts/fw_rental.py (`--lease-rent`, `--min-dscr`), SKILL.md (Buying a rental), tests/test_fw.py (RentalTests), version files

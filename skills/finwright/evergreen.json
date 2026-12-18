@@ -13,9 +13,9 @@
   "source": null,
   "topic": "Personal net worth tracking for US individuals with an AI agent: bank, 401k, IRA, savings bond (I/EE via Treasury value files), brokerage and liability records; IRS contribution limits; I/EE bond rates; SCF benchmarks; aggregators (SimpleFIN, Plaid, Teller, IBKR Flex, Schwab Trader API); personal-finance MCP servers and AI features (Monarch, Robinhood, Copilot, ChatGPT, Perplexity, Claude Money); security of AI with banking data",
   "tier": "moderate",
-  "interval_days": 30.0,
-  "last_checked": "2026-11-15",
-  "next_due": "2026-12-15",
+  "interval_days": 20.0,
+  "last_checked": "2026-12-18",
+  "next_due": "2027-01-08",
   "verify_at_use": false,
   "volatile_claims": [
     "2026 IRS limits in data/rates.json (401k 24,500; IRA 7,500; HSA 4,400/8,750); 2027 limits due about Nov 2026",
@@ -28,18 +28,7 @@
     "Broker IPO program rules (Fidelity asset thresholds, Robinhood and SoFi flipping penalties) in references/new-listings.md (2026-10-17)"
   ],
   "contradiction": null,
-  "events": [
-    {
-      "date": "2026-11-15",
-      "settle_days": 14,
-      "note": "IRS 2027 401k/IRA limits (and HSA 2027 from Rev. Proc.); add limits.2027 to data/rates.json"
-    },
-    {
-      "date": "2026-12-01",
-      "settle_days": 14,
-      "note": "Treasury savings bond value files extended past 2026-11; confirm latest redemp_period"
-    }
-  ],
+  "events": [],
   "streak": {
     "quiet": 0,
     "pinned_min": 0,
@@ -70,12 +59,18 @@
       "m": 0.1,
       "interval_after": 30.0,
       "note": "quiet: Nov I/EE rates already in rates.json; IRS 2027 limits not yet out; cost: searches 2 · fetches 0 · tool calls 3"
+    },
+    {
+      "date": "2026-12-18",
+      "m": 0.4,
+      "interval_after": 20.0,
+      "note": "2027 IRS/HSA limits into rates.json; Claude Personal Finance launched read-only; sb_value through 2027-05; cost: searches 4 · fetches 2 · tool calls 10"
     }
   ],
   "counts": {
     "learnings": 0,
     "changes": 0,
-    "research": 1,
+    "research": 2,
     "tests": 0
   },
   "consolidate_every": 25,
