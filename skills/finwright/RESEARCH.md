@@ -145,3 +145,10 @@ Newest first. One entry per material finding; a quiet refresh gets one entry say
 - Sources: research/2026-10-12-ai-tools-and-mcp-landscape.md
 - Magnitude: n/a (initial)
 - Applied: C-20261012-1
+
+### R-20261220-1 · 2026-12-20 · Do Tax Deferred Accounts Improve Lifecycle Savings? Experimental Evidence
+- Summary: Tax-deferred accounts raise retirement wealth mainly because the savings decision comes before the consumption decision; a tax calculator barely helps. For finwright: set the retirement contribution first in any budget plan.
+- Track: subject
+- Sources: https://doi.org/10.1162/rest_a_01475
+- Magnitude: minor
+- Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b3-keepers.json)
