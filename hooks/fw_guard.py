@@ -31,16 +31,22 @@ Failure handling: an error on the pretool path exits 2, which blocks the call (f
 An error on the prompt path exits 0 (fail open), because that path can only approve, and a
 crash there must never block the user's messages in every session.
 """
+import contextlib
 import hashlib
 import json
 import os
 import re
 import secrets
 import sys
-import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlparse
+
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
+    import fcntl
 
 STATE = Path(os.environ.get("FINWRIGHT_GUARD_STATE") or os.environ.get("CLAUDE_PLUGIN_DATA")
              or Path.home() / ".finwright-guard")
@@ -152,43 +158,49 @@ def load(name):
 
 
 def save(name, data):
-    """Write through a temporary file, so a crash leaves the old file or the new one, whole."""
     STATE.mkdir(parents=True, exist_ok=True)
-    path = STATE / name
-    if path.exists():
-        path.open("r+b").close()  # a locked or read-only file raises here and is left alone
-    fd, tmp = tempfile.mkstemp(prefix=name + ".", suffix=".tmp", dir=str(STATE))
+    (STATE / name).write_text(json.dumps(data), encoding="utf-8")
+
+
+def take_turn():
+    """Parallel navigations change tabs.json one after another, so none reads or writes over the half-done
+    work of another. The lock ends when the returned file is closed, at the latest with the process.
+    Without a lock after a second, or in a folder that refuses the file, the navigation goes on."""
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as h:
-            h.write(json.dumps(data))
-            h.flush()
-            os.fsync(h.fileno())
-        for tries_left in (4, 3, 2, 1, 0):
-            try:
-                os.replace(tmp, str(path))
-                break
-            except PermissionError:  # Windows: another hook process has the file open for a moment
-                if not tries_left:
-                    raise
-                time.sleep(0.05)
-    except BaseException:
-        os.unlink(tmp)
-        raise
+        STATE.mkdir(parents=True, exist_ok=True)
+        h = (STATE / "tabs.lock").open("ab")
+    except OSError:
+        return contextlib.nullcontext()
+    for _ in range(20):
+        try:
+            if msvcrt:
+                h.seek(0)
+                msvcrt.locking(h.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            time.sleep(0.05)
+    return h
 
 
 def load_tabs():
     """(tabs, fault). fault is None for a good or missing file, the bytes of a damaged file, or an
     exception when a navigation must not replace the file (unreadable now, or not a JSON object)."""
     path = STATE / "tabs.json"
-    try:
-        raw = path.read_bytes()
-    except OSError as exc:
-        if isinstance(exc, FileNotFoundError) and not os.path.lexists(str(path)):
-            return {}, None
-        return {}, exc
-    try:
-        tabs = json.loads(raw.decode("utf-8"))
-    except ValueError:
+    for wait in (0.05, 0.05, 0):  # another hook process may be in the middle of writing it
+        try:
+            raw = path.read_bytes()
+        except OSError as exc:
+            if isinstance(exc, FileNotFoundError) and not os.path.lexists(str(path)):
+                return {}, None
+            return {}, exc
+        try:
+            tabs = json.loads(raw.decode("utf-8"))
+            break
+        except ValueError:
+            time.sleep(wait)
+    else:
         return {}, raw
     if not isinstance(tabs, dict):
         return {}, TypeError(f"{path} does not hold a JSON object; the user has to look at it")
@@ -198,23 +210,26 @@ def load_tabs():
 
 
 def restart_tabs(raw, tab, dom):
-    """Copy the damaged bytes aside, then replace tabs.json in one step. The file is never missing in
-    between: a missing file means no tab was ever recorded, which would open the guard."""
+    """Copy the damaged bytes aside, then write tabs.json in place. It is never moved or deleted: a
+    missing file means no tab was ever recorded, which would open the guard. A write that is cut short
+    leaves no whole JSON object, so the file still counts as damaged."""
     now = time.strftime("%Y%m%d-%H%M%S")
-    n = 0
-    while True:
+    for n in range(100):
         aside = STATE / (f"tabs.json.damaged-{now}" + (f"-{n}" if n else ""))
         try:
             h = aside.open("xb")
             break
         except FileExistsError:
-            n += 1
+            pass
+    else:
+        raise FileExistsError(f"no free name for a copy of {STATE / 'tabs.json'}")
     try:
         with h:
             h.write(raw)
         save("tabs.json", {TABS_LOST: now, tab: dom})
     except BaseException:
-        aside.unlink()  # tabs.json still holds these bytes
+        if (STATE / "tabs.json").read_bytes() == raw:
+            aside.unlink()  # nothing was written, so the copy is not needed
         raise
     audit("tabs-damaged", f"kept as {aside.name}")
     sys.stderr.write(f"finwright guard: tabs.json was damaged and is kept as {aside.name}. Page actions "
@@ -239,6 +254,12 @@ def domain_of(url):
     return (urlparse(url).hostname or "").lower()
 
 
+def live_approvals(now):
+    """The approvals that have not expired. A malformed entry raises, which blocks the call."""
+    return {k: v for k, v in load("approvals.json").items()
+            if now - v.get("created", 0) < TTL_SECONDS}
+
+
 def gate(event, tool_name, tool_input):
     """Deny with a one-time code, or let a confirmed identical call through as 'ask'."""
     mode = event.get("permission_mode", "default")
@@ -250,8 +271,7 @@ def gate(event, tool_name, tool_input):
                     "user; they can do it themselves in the institution's own app.")
     h = call_hash(tool_name, tool_input)
     now = time.time()
-    approvals = {k: v for k, v in load("approvals.json").items()
-                 if now - v.get("created", 0) < TTL_SECONDS}
+    approvals = live_approvals(now)
     ap = approvals.get(h)
     if ap and ap.get("confirmed"):
         approvals.pop(h)
@@ -295,14 +315,14 @@ def guard_chrome(event, short, tool_input):
             raise fault
         if fault is not None:
             restart_tabs(fault, tab, dom)
-        elif "tabId" in tool_input:
+        elif "tabId" in tool_input and tab != TABS_LOST:  # no call may write that key
             tabs[tab] = dom
             save("tabs.json", tabs)
         sys.exit(0)
     if short in CHROME_PAGE_TOOLS:
         # A batch can name any tab inside its calls, so it is never known here.
         if lost and (short == "browser_batch" or not re.fullmatch("[0-9]+", tab) or tab not in tabs):
-            approvals = load("approvals.json")
+            approvals = live_approvals(time.time())
             if approvals.pop(call_hash(CHROME_PREFIX + short, tool_input), None):
                 save("approvals.json", approvals)  # a code is for one attempt, and this was it
             audit("deny-tabs-lost", f"{short} on tab {tab or '(none)'}")
@@ -350,7 +370,9 @@ def pretool(event):
     tool_name = str(event.get("tool_name", ""))
     tool_input = event.get("tool_input") or {}
     if tool_name.startswith(CHROME_PREFIX):
-        guard_chrome(event, tool_name[len(CHROME_PREFIX):], tool_input)
+        short = tool_name[len(CHROME_PREFIX):]
+        with take_turn() if short in CHROME_NAV_TOOLS else contextlib.nullcontext():
+            guard_chrome(event, short, tool_input)
     if tool_name.startswith("mcp__"):
         guard_mcp(event, tool_name, tool_input)
     if tool_name in ("Bash", "PowerShell"):

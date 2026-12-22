@@ -2,9 +2,11 @@
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -179,7 +181,7 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.chrome("browser_batch", actions=[]), "pass")
         self.put('{"7": "secure.chase.com"}')
         self.assertEqual(self.chrome("computer", tabId=7, action="left_click"), "deny")
-        self.assertEqual(sorted(os.listdir(self.tmp.name)), ["audit.log", "tabs.json"])
+        self.assertEqual(self.aside(), [])
 
     def test_damaged_tabs_file_denies_until_each_tab_is_navigated(self):
         self.put(self.CUT)
@@ -236,24 +238,91 @@ class GuardTest(unittest.TestCase):
         self.assertTrue((Path(self.tmp.name) / "tabs.json").is_dir())
         self.assertEqual(self.aside(), [])
 
-    def test_failed_write_never_leaves_a_missing_tabs_file(self):
-        run = ("import os, runpy, sys\n"
-               "def fail(*a): raise OSError('disk')\n"
-               "os.{0} = {1}\n"
+    def test_failed_write_never_opens_the_guard(self):
+        run = ("import os, pathlib, runpy, sys\n"
+               "def write_text(self, data, **kw):\n"
+               "    if {0} >= 0: self.write_bytes(data.encode()[:{0}])\n"
+               "    {1}\n"
+               "pathlib.Path.write_text = write_text\n"
                "sys.argv = [sys.argv[1], 'pretool']\n"
                "runpy.run_path(sys.argv[0], run_name='__main__')")
         event = json.dumps({"tool_name": "mcp__claude-in-chrome__navigate",
                             "tool_input": {"tabId": 9, "url": "https://example.com"}})
-        for name, how, exit_code, kept in (("replace", "fail", 2, 0), ("fsync", "fail", 2, 0),
-                                           ("replace", "lambda *a: os._exit(9)", 9, 1)):  # a crash
-            with self.subTest(name=name, how=how):
+        for written, end, exit_code, copies in ((-1, "raise OSError('disk')", 2, 0), (0, "raise OSError('disk')", 2, 1),
+                                                (20, "raise OSError('disk')", 2, 1), (20, "os._exit(9)", 9, 1)):
+            with self.subTest(written=written, end=end):
+                for f in self.aside():
+                    f.unlink()
                 self.put(self.CUT)
-                p = subprocess.run([sys.executable, "-c", run.format(name, how), str(GUARD)], input=event,
+                p = subprocess.run([sys.executable, "-c", run.format(written, end), str(GUARD)], input=event,
                                    capture_output=True, text=True, env=self.env, timeout=30)
                 self.assertEqual(p.returncode, exit_code, p.stderr)
-                self.assertEqual((Path(self.tmp.name) / "tabs.json").read_text(encoding="utf-8"), self.CUT)
-                self.assertEqual(len(self.aside()), kept)
+                self.assertEqual([f.read_text(encoding="utf-8") for f in self.aside()], [self.CUT] * copies)
                 self.assertEqual(self.chrome("computer", tabId=9, action="left_click"), "deny")
+
+    @unittest.skipIf(getattr(os, "geteuid", lambda: 1)() == 0, "root may write anywhere")
+    def test_folder_that_refuses_new_files_answers_at_once(self):
+        folder, everyone = self.tmp.name, "*S-1-1-0"
+        order = ("mcp__alpaca__place_order", {"symbol": "VTI", "qty": 1})
+
+        def lock(on):
+            if os.name == "nt":
+                subprocess.run(["icacls", folder, *(["/deny", everyone + ":(WD)"] if on else ["/remove:d", everyone])],
+                               check=True, capture_output=True)
+            else:
+                os.chmod(folder, 0o500 if on else 0o700)
+        for text, nav in (('{"7": "secure.chase.com"}', "pass"), (self.CUT, "exit 2")):
+            with self.subTest(text=text):
+                self.put(text)
+                lock(True)
+                try:
+                    start = time.monotonic()
+                    self.assertEqual(self.tool(*order)[0], 2)
+                    self.assertEqual(self.chrome("navigate", tabId=9, url="https://example.com"), nav)
+                    self.assertEqual(self.chrome("computer", tabId=7, action="left_click"), "deny")
+                    self.assertLess(time.monotonic() - start, 8)  # three calls; the hook's limit is 10 s for one
+                finally:
+                    lock(False)
+                self.assertEqual(self.aside(), [])
+
+    @unittest.skipUnless(os.name == "nt", "Windows file attribute")
+    def test_hidden_state_file_is_not_replaced(self):
+        for name, text in (("tabs.json", self.CUT), ("tabs.json", "{}"), ("approvals.json", "{}")):
+            with self.subTest(name=name, text=text):
+                self.put(text, name)
+                f = str(Path(self.tmp.name) / name)
+                subprocess.run(["attrib", "+h", f], check=True)
+                self.assertEqual(self.chrome("navigate", tabId=9, url="https://example.com") if name == "tabs.json"
+                                 else f"exit {self.tool('mcp__x__send_money', {'amount': 5})[0]}", "exit 2")
+                subprocess.run(["attrib", "-h", f], check=True)
+
+    def test_no_call_marks_a_good_record_as_lost(self):
+        self.put('{"5": "example.org"}')
+        self.assertEqual(self.chrome("navigate", tabId="earlier-tabs-lost", url="https://example.com"), "pass")
+        self.assertEqual(self.tabs(), {"5": "example.org"})
+        self.assertEqual(self.chrome("computer", tabId=8, action="left_click"), "pass")
+
+    def test_parallel_navigations_keep_every_record(self):
+        self.put('{"5": "example.org"}')
+        run = [subprocess.Popen([sys.executable, str(GUARD), "pretool"], stdin=subprocess.PIPE, env=self.env)
+               for _ in range(4)]
+        for n, p in enumerate(run):
+            p.stdin.write(json.dumps({"tool_name": "mcp__claude-in-chrome__navigate", "tool_input": {
+                "tabId": n + 10, "url": "https://" + "a" * 9 * (n + 1) + ".example.org"}}).encode())
+            p.stdin.close()
+        self.assertEqual([p.wait(timeout=30) for p in run], [0] * 4)
+        self.assertEqual(sorted(self.tabs()), ["10", "11", "12", "13", "5"])
+
+    def test_denial_keeps_a_malformed_approval_blocking(self):
+        self.put(self.CUT)
+        self.put(json.dumps({key: "broken" for key in self.hashes(("computer", {"tabId": 7, "text": "buy"}))}),
+                 "approvals.json")
+        self.assertEqual(self.chrome("computer", tabId=7, text="buy"), "exit 2")
+        self.assertEqual(self.tool("mcp__robinhood__place_equity_order", {"symbol": "VTI"})[0], 2)
+
+    def hashes(self, *calls):
+        call_hash = runpy.run_path(str(GUARD), run_name="guard")["call_hash"]
+        return [call_hash("mcp__claude-in-chrome__" + short, inp) for short, inp in calls]
 
     def test_denial_for_a_lost_tab_uses_up_the_code(self):
         inp = {"tabId": 9, "action": "type", "text": "buy"}
