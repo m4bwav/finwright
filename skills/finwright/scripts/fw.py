@@ -23,7 +23,7 @@ import urllib.request
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, getcontext
 from pathlib import Path
 
-VERSION = "0.18.1"
+VERSION = "0.18.2"
 getcontext().prec = 28
 CENT = Decimal("0.01")
 DISCLAIMER = ("Use at your own risk: guidance from your own records and published research, not a licensed "
@@ -1361,7 +1361,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("check", help="safety and freshness checks").set_defaults(fn=cmd_check)
 
     acc = sub.add_parser("account", help="add, update or list accounts").add_subparsers(dest="sub", required=True)
-    s = acc.add_parser("add")
+    s = acc.add_parser("add", help="add an account; never a full account number")
     s.add_argument("id")
     s.add_argument("--type", required=True)
     s.add_argument("--name")
@@ -1374,10 +1374,10 @@ def build_parser() -> argparse.ArgumentParser:
     for flag in ("--type", "--name", "--institution", "--last4", "--note"):
         s.add_argument(flag)
     s.set_defaults(fn=cmd_account_update)
-    acc.add_parser("list").set_defaults(fn=cmd_account_list)
+    acc.add_parser("list", help="list the accounts").set_defaults(fn=cmd_account_list)
 
     bal = sub.add_parser("balance", help="record a balance").add_subparsers(dest="sub", required=True)
-    s = bal.add_parser("set")
+    s = bal.add_parser("set", help="record what an account holds or owes on a date")
     s.add_argument("account")
     s.add_argument("value")
     s.add_argument("--as-of")
@@ -1411,7 +1411,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=fwi.cmd_import_ofx)
     mo = sub.add_parser("monarch", help="map Monarch account names to finwright accounts").add_subparsers(
         dest="sub", required=True)
-    s = mo.add_parser("map")
+    s = mo.add_parser("map", help="tie a Monarch account name to an account, or list the ties")
     s.add_argument("name", nargs="?")
     s.add_argument("account", nargs="?")
     s.set_defaults(fn=fwi.cmd_monarch_map)
@@ -1428,7 +1428,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=fwi.cmd_import_holdings)
 
     hol = sub.add_parser("holding", help="record one holding").add_subparsers(dest="sub", required=True)
-    s = hol.add_parser("set")
+    s = hol.add_parser("set", help="record one position of an account")
     s.add_argument("account")
     s.add_argument("symbol")
     s.add_argument("value")
@@ -1439,7 +1439,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_holding_set)
 
     fl = sub.add_parser("flow", help="record a contribution or withdrawal").add_subparsers(dest="sub", required=True)
-    s = fl.add_parser("add")
+    s = fl.add_parser("add", help="record money put in or taken out, for the returns")
     s.add_argument("account")
     s.add_argument("amount", help="positive = money into the account, negative = out")
     s.add_argument("--date", required=True)
@@ -1448,13 +1448,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_flow_add)
 
     cf = sub.add_parser("config", help="valuation settings").add_subparsers(dest="sub", required=True)
-    s = cf.add_parser("set")
+    s = cf.add_parser("set", help="change one setting, such as a target share or a rate")
     s.add_argument("key")
     s.add_argument("value")
     s.set_defaults(fn=cmd_config_set)
 
     bd = sub.add_parser("bond", help="savings bonds").add_subparsers(dest="sub", required=True)
-    s = bd.add_parser("add")
+    s = bd.add_parser("add", help="add a savings bond by series, issue month and face value")
     s.add_argument("--series", required=True)
     s.add_argument("--issue", required=True, help="YYYY-MM")
     s.add_argument("--denomination", required=True)
@@ -1464,10 +1464,10 @@ def build_parser() -> argparse.ArgumentParser:
     s = bd.add_parser("refresh", help="download Treasury values for a month")
     s.add_argument("--month")
     s.set_defaults(fn=cmd_bond_refresh)
-    s = bd.add_parser("value")
+    s = bd.add_parser("value", help="value every bond for a month")
     s.add_argument("--month")
     s.set_defaults(fn=cmd_bond_value)
-    bd.add_parser("rates").set_defaults(fn=cmd_bond_rates)
+    bd.add_parser("rates", help="list the known rates per issue period").set_defaults(fn=cmd_bond_rates)
 
     s = sub.add_parser("networth", help="net worth report")
     s.add_argument("--as-of")
@@ -1495,7 +1495,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_benchmark)
     hu = sub.add_parser("hunt", help="track the search for old employer retirement plans").add_subparsers(
         dest="sub", required=True)
-    s = hu.add_parser("add")
+    s = hu.add_parser("add", help="start a search for one old employer's plan")
     s.add_argument("id")
     s.add_argument("--employer", required=True)
     s.add_argument("--years", help="employment years, e.g. 2011-2014")
@@ -1505,7 +1505,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--next", help="the next step, e.g. 'call Empower, ask for 1099-R'")
     s.add_argument("--note")
     s.set_defaults(fn=cmd_hunt_add)
-    s = hu.add_parser("update")
+    s = hu.add_parser("update", help="record a status, a next step or a note of a search")
     s.add_argument("id")
     s.add_argument("--status", choices=sorted(HUNT_STATUS))
     s.add_argument("--years")
@@ -1516,13 +1516,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--next", help="the next step; replaces the default hint")
     s.add_argument("--note")
     s.set_defaults(fn=cmd_hunt_update)
-    hu.add_parser("list").set_defaults(fn=cmd_hunt_list)
+    hu.add_parser("list", help="list the searches and what comes next").set_defaults(fn=cmd_hunt_list)
     fw_goals.add_parsers(sub)
     fw_markets.add_parsers(sub)
     fw_rental.add_parsers(sub)
     ma = sub.add_parser("mail", help="find retirement-account mentions in exported mail (mbox, eml, jsonl)"
                         ).add_subparsers(dest="sub", required=True)
-    s = ma.add_parser("scan")
+    s = ma.add_parser("scan", help="read exported mail and keep what mentions a retirement account")
     s.add_argument("paths", nargs="+", help="mbox, .eml or .jsonl files, or folders of them")
     s.add_argument("--mailbox", help="label for these messages, e.g. the address they came from")
     s.add_argument("--me", nargs="+", help="the user's own addresses, so their sent mail is marked 'sent'")
