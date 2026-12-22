@@ -5,6 +5,7 @@ import datetime as dt
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -1124,6 +1125,23 @@ class RentalTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("read as a percent", err)
         self.assertNotIn("read as a percent", run(*self.BASE)[2])
+
+
+class SkillHeader(unittest.TestCase):
+    def test_description_fits_every_agent(self):
+        """Over 1,024 characters Copilot CLI drops the skill and Codex cuts the text; an unquoted colon is not valid YAML."""
+        text = (Path(__file__).resolve().parents[1] / "skills" / "finwright" / "SKILL.md").read_text(encoding="utf-8")
+        found = re.search(r'(?m)^description: "([^"]+)"$', text.split("\n---", 1)[0])
+        self.assertIsNotNone(found, "the description is one quoted line")
+        self.assertLessEqual(len(found.group(1).encode("utf-16-le")) // 2, 1024)
+
+    def test_one_version_number(self):
+        root = Path(__file__).resolve().parents[1]
+        want = json.loads((root / "plugin.json").read_text(encoding="utf-8"))["version"]
+        for name in (".claude-plugin/plugin.json", "skills/finwright/evergreen.json"):
+            self.assertEqual(json.loads((root / name).read_text(encoding="utf-8"))["version"], want, name)
+        self.assertIn(f'VERSION = "{want}"', (root / "skills/finwright/scripts/fw.py").read_text(encoding="utf-8"))
+        self.assertIn(f"\n  version: {want}\n", (root / "skills/finwright/SKILL.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
