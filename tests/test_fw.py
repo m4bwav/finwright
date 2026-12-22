@@ -1158,7 +1158,7 @@ class HelpText(unittest.TestCase):
             line = r"(?m)^ +%s\b(?:.*  +\S|[^\n]*\n {8,}\S)"
             return [" ".join([*group, n]) for n in names if not re.search(line % re.escape(n), text)]
 
-        self.assertEqual(sum(([*bare(*g)] for g in ((), ("account",), ("balance",), ("monarch",), ("import",), ("holding",), ("flow",), ("config",), ("bond",), ("hunt",), ("mail",), ("goal",))), []), [])
+        self.assertEqual(sum(([*bare(*g)] for g in ((), ("account",), ("balance",), ("monarch",), ("import",), ("holding",), ("flow",), ("config",), ("bond",), ("hunt",), ("mail",), ("goal",), ("market",))), []), [])
 
 
 if __name__ == "__main__":
