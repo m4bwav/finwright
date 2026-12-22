@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -1142,6 +1143,22 @@ class SkillHeader(unittest.TestCase):
             self.assertEqual(json.loads((root / name).read_text(encoding="utf-8"))["version"], want, name)
         self.assertIn(f'VERSION = "{want}"', (root / "skills/finwright/scripts/fw.py").read_text(encoding="utf-8"))
         self.assertIn(f"\n  version: {want}\n", (root / "skills/finwright/SKILL.md").read_text(encoding="utf-8"))
+
+
+class HelpText(unittest.TestCase):
+    def test_help_explains_every_command(self):
+        """Someone who reads only the help, a person or an agent, must not have to guess."""
+        env = dict(os.environ, PYTHONIOENCODING="cp1252", COLUMNS="100")  # the console of a Windows machine
+
+        def bare(*group):
+            r = subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] / "skills/finwright/scripts/fw.py"), *group, "--help"], capture_output=True, timeout=60, env=env)
+            text = r.stdout.decode("cp1252")
+            self.assertEqual(r.returncode, 0, r.stderr.decode("cp1252", "replace"))
+            names = re.search(r"\{([\w,-]+)\}", text).group(1).split(",")
+            line = r"(?m)^ +%s\b(?:.*  +\S|[^\n]*\n {8,}\S)"
+            return [" ".join([*group, n]) for n in names if not re.search(line % re.escape(n), text)]
+
+        self.assertEqual(sum(([*bare(*g)] for g in ((), ("account",), ("balance",), ("monarch",), ("import",), ("holding",), ("flow",), ("config",), ("bond",), ("hunt",), ("mail",), ("goal",))), []), [])
 
 
 if __name__ == "__main__":

@@ -4,6 +4,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261222-2 · 2026-12-22 · The help explains every command (0.18.2)
+- because: `fw.py --help` listed 16 of its 63 commands without a word on what they do, and the wiki takes its command list from that help
+- files: scripts/fw.py, scripts/fw_goals.py, tests/test_fw.py (HelpText), version files
+- A test fails when a command has no line in the help.
+
 ### C-20261222-1 · 2026-12-22 · The description fits every agent; one version number everywhere (0.18.1)
 - because: Copilot CLI drops a skill whose description is over 1,024 characters (the limit of the Agent Skills format) and Codex cuts it there, so the skill was missing in one agent and lost its last triggers in the other (https://docs.nvidia.com/skills/skillevaluator/harness-check)
 - files: SKILL.md (description), scripts/fw.py (VERSION), tests/test_fw.py (SkillHeader), version files
