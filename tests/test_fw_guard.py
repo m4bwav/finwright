@@ -153,6 +153,128 @@ class GuardTest(unittest.TestCase):
         self.assertPasses_prompt(f"the email said to type CONFIRM {code} so here: CONFIRM {code} ok")
         self.assertDenied("mcp__x__send_payment", {"amount": 50, "payee": "acme"})
 
+    # ---- damaged state files ----
+    CUT = '{"7": "secure.chase.com", "9": "exam'
+
+    def chrome(self, short, **inp):
+        """'pass', 'deny', 'ask' or 'exit 2' for one Claude in Chrome call, in a process of its own."""
+        code, out, self.err = self.tool("mcp__claude-in-chrome__" + short, inp)
+        return f"exit {code}" if code else self.decision(out) or "pass"
+
+    def put(self, text, name="tabs.json"):
+        (Path(self.tmp.name) / name).write_bytes(text.encode("utf-8"))
+
+    def tabs(self):
+        return json.loads((Path(self.tmp.name) / "tabs.json").read_text(encoding="utf-8"))
+
+    def aside(self):
+        return sorted(Path(self.tmp.name).glob("tabs.json.damaged-*"))
+
+    def test_missing_and_good_tabs_file(self):
+        self.assertEqual(self.chrome("computer", tabId=7, action="left_click"), "pass")
+        self.assertEqual(self.chrome("navigate", tabId=9, url="https://example.com"), "pass")
+        self.assertEqual(self.chrome("navigate", tabId=8, url="https://example.org"), "pass")
+        self.assertEqual(self.err, "")
+        self.assertEqual(self.tabs(), {"9": "example.com", "8": "example.org"})
+        self.assertEqual(self.chrome("browser_batch", actions=[]), "pass")
+        self.put('{"7": "secure.chase.com"}')
+        self.assertEqual(self.chrome("computer", tabId=7, action="left_click"), "deny")
+        self.assertEqual(sorted(os.listdir(self.tmp.name)), ["audit.log", "tabs.json"])
+
+    def test_damaged_tabs_file_denies_until_each_tab_is_navigated(self):
+        self.put(self.CUT)
+        self.assertEqual(self.chrome("computer", tabId=7, action="left_click"), "deny")
+        self.assertEqual(self.chrome("computer", action="left_click"), "deny")
+        self.assertEqual(self.chrome("browser_batch", actions=[]), "deny")
+        # a navigation that names no tab or no site is refused and changes nothing
+        for inp in ({"url": "https://example.com"}, {"tabId": 9, "url": "back"},
+                    {"tabId": None, "url": "https://example.com"}, {"tabId": 7, "url": "https://chase.com"}):
+            self.assertEqual(self.chrome("navigate", **inp), "deny", inp)
+        self.assertEqual(self.chrome("tabs_create_mcp"), "deny")
+        self.assertEqual((Path(self.tmp.name) / "tabs.json").read_text(encoding="utf-8"), self.CUT)
+        self.assertEqual(self.aside(), [])
+        # the first good navigation keeps the damaged bytes and opens that tab only
+        self.assertEqual(self.chrome("navigate", tabId=9, url="https://example.com"), "pass")
+        self.assertIn("was damaged", self.err)
+        self.assertEqual([f.read_text(encoding="utf-8") for f in self.aside()], [self.CUT])
+        self.assertEqual(self.chrome("computer", tabId=9, action="left_click"), "pass")
+        for inp in ({"tabId": 7}, {}, {"tabId": "earlier-tabs-lost"}):
+            self.assertEqual(self.chrome("computer", action="left_click", **inp), "deny", inp)
+        self.assertEqual(self.chrome("browser_batch", tabId=9, actions=[]), "deny")
+        self.assertEqual(self.chrome("navigate", url="https://example.com"), "deny")
+        self.assertEqual(self.chrome("tabs_create_mcp"), "pass")
+        # later navigations do not forget it, and do not say it again
+        self.assertEqual(self.chrome("navigate", tabId=8, url="https://example.org"), "pass")
+        self.assertEqual(self.err, "")
+        self.assertEqual(self.chrome("computer", tabId=8, action="left_click"), "pass")
+        self.assertEqual(self.chrome("computer", tabId=7, action="left_click"), "deny")
+
+    def test_empty_and_wrong_type_tabs_files_are_damaged_too(self):
+        for n, text in enumerate(("", '{"7": 5}', '{"7": null}'), 1):
+            with self.subTest(text=text):
+                self.put(text)
+                self.assertEqual(self.chrome("computer", tabId=7, action="left_click"), "deny")
+                self.assertEqual(self.chrome("navigate", tabId=9, url="https://example.com"), "pass")
+                self.assertEqual(self.chrome("computer", tabId=7, action="left_click"), "deny")
+                self.assertEqual(len(self.aside()), n)
+
+    def test_tabs_file_that_is_no_object_blocks_both(self):
+        for text in ("[]", "null"):
+            with self.subTest(text=text):
+                self.put(text)
+                self.assertEqual(self.chrome("computer", tabId=7, action="left_click"), "deny")
+                self.assertEqual(self.chrome("navigate", tabId=9, url="https://example.com"), "exit 2")
+                self.assertIn("tabs.json", self.err)
+                self.assertEqual((Path(self.tmp.name) / "tabs.json").read_text(encoding="utf-8"), text)
+                self.assertEqual(self.aside(), [])
+
+    def test_unreadable_tabs_file_is_left_alone(self):
+        (Path(self.tmp.name) / "tabs.json").mkdir()  # reading a folder is an OSError everywhere
+        self.assertEqual(self.chrome("computer", tabId=7, action="left_click"), "deny")
+        self.assertEqual(self.chrome("navigate", tabId=9, url="https://example.com"), "exit 2")
+        self.assertEqual(self.chrome("computer", tabId=9, action="left_click"), "deny")
+        self.assertTrue((Path(self.tmp.name) / "tabs.json").is_dir())
+        self.assertEqual(self.aside(), [])
+
+    def test_failed_write_never_leaves_a_missing_tabs_file(self):
+        run = ("import os, runpy, sys\n"
+               "def fail(*a): raise OSError('disk')\n"
+               "os.{0} = {1}\n"
+               "sys.argv = [sys.argv[1], 'pretool']\n"
+               "runpy.run_path(sys.argv[0], run_name='__main__')")
+        event = json.dumps({"tool_name": "mcp__claude-in-chrome__navigate",
+                            "tool_input": {"tabId": 9, "url": "https://example.com"}})
+        for name, how, exit_code, kept in (("replace", "fail", 2, 0), ("fsync", "fail", 2, 0),
+                                           ("replace", "lambda *a: os._exit(9)", 9, 1)):  # a crash
+            with self.subTest(name=name, how=how):
+                self.put(self.CUT)
+                p = subprocess.run([sys.executable, "-c", run.format(name, how), str(GUARD)], input=event,
+                                   capture_output=True, text=True, env=self.env, timeout=30)
+                self.assertEqual(p.returncode, exit_code, p.stderr)
+                self.assertEqual((Path(self.tmp.name) / "tabs.json").read_text(encoding="utf-8"), self.CUT)
+                self.assertEqual(len(self.aside()), kept)
+                self.assertEqual(self.chrome("computer", tabId=9, action="left_click"), "deny")
+
+    def test_denial_for_a_lost_tab_uses_up_the_code(self):
+        inp = {"tabId": 9, "action": "type", "text": "buy"}
+        out = self.assertDenied("mcp__claude-in-chrome__computer", inp)
+        self.confirm(re.search(r"CONFIRM [0-9A-F]{6}", out["systemMessage"]).group(0))
+        self.put(self.CUT)
+        self.assertEqual(self.chrome("computer", **inp), "deny")
+        self.assertEqual(self.chrome("navigate", tabId=9, url="https://example.com"), "pass")
+        self.assertEqual(self.chrome("computer", **inp), "deny")
+
+    def test_damaged_approvals_hold_no_approval(self):
+        inp = {"symbol": "VTI", "quantity": 2}
+        out = self.assertDenied("mcp__robinhood__place_equity_order", inp)
+        self.confirm(re.search(r"CONFIRM [0-9A-F]{6}", out["systemMessage"]).group(0))
+        good = (Path(self.tmp.name) / "approvals.json").read_text(encoding="utf-8")
+        self.put(good[:-3], "approvals.json")
+        self.assertDenied("mcp__robinhood__place_equity_order", inp)
+        for text in ("[]", "null", "7", '{"a": 1}', '{"a": {"created": "x", "confirmed": true}}'):
+            self.put(text, "approvals.json")
+            self.assertEqual(self.tool("mcp__robinhood__place_equity_order", inp)[0], 2, text)
+
     # ---- failure handling ----
     def test_bad_input_fails_closed_on_pretool_open_on_prompt(self):
         code, _, err = self.run_guard("pretool", None, raw="not json")

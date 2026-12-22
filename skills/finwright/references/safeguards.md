@@ -84,5 +84,6 @@ Stronger: put the `permissions` block in managed settings (needs admin: `C:\Prog
 
 - It matches tool names and words, not meaning. A money tool with a bland name on a server whose name does not look financial would pass. Add the server to the `ask` list in settings when connecting it.
 - The shell check covers known broker and payment API hosts with write methods. A custom script that hides the host is not caught, which is why finwright's own scripts never call a trading API.
+- If its record of browser tabs (`tabs.json` in the state folder) is damaged, page actions are denied on every tab until that tab is navigated to a full address again. `browser_batch` stays denied, because a batch can name any tab. The damaged file is kept beside it as `tabs.json.damaged-<time>`. The state lasts until the user, with every browser tab closed, deletes `tabs.json`; an agent never deletes it. The user also has to do that when the file is not a JSON object or cannot be read, because then navigations are blocked too.
 - On Claude Code before 2.1.295 a hook timeout does not block. The guard answers in well under a second, but there is no `onFailure: block` until then.
 - Whether `systemMessage` from a PreToolUse deny shows in VS Code is unconfirmed. If it does not, confirmation is impossible and the action stays blocked.

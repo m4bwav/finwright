@@ -17,7 +17,8 @@ What it does on each tool call:
     so the native permission dialog is a second gate. Codes expire after 10 minutes.
   * In bypassPermissions or dontAsk mode a gated call is denied with no way to confirm.
   * Claude in Chrome: navigating to a bank, broker or TreasuryDirect site is denied, and so is
-    any page action on a tab that is on one.
+    any page action on a tab that is on one. When the record of the tabs is damaged, page
+    actions are denied on every tab until the guard has recorded that tab again.
   * Bash or PowerShell sending a write request (POST, PUT, PATCH, DELETE) to a broker, bank or
     payment API host is gated the same way as an MCP call.
   * Every gated decision is appended to audit.log in the state folder.
@@ -36,6 +37,7 @@ import os
 import re
 import secrets
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -103,6 +105,9 @@ CHROME_NAV_TOOLS = {"navigate", "tabs_create_mcp"}
 CHROME_PAGE_TOOLS = {"computer", "form_input", "javascript_tool", "find", "read_page",
                      "get_page_text", "file_upload", "upload_image", "browser_batch",
                      "shortcuts_execute"}
+# Key in tabs.json, with the time as its value: the record was damaged, so a tab that is not listed
+# is unknown, not harmless. It stays in the file for good; tab ids are digits, so it never matches one.
+TABS_LOST = "earlier-tabs-lost"
 KEY_FIELDS = ("amount", "quantity", "qty", "notional", "shares", "price", "limit_price",
               "stop_price", "side", "symbol", "ticker", "order_type", "time_in_force",
               "account", "account_id", "from_account", "to_account", "destination",
@@ -147,8 +152,73 @@ def load(name):
 
 
 def save(name, data):
+    """Write through a temporary file, so a crash leaves the old file or the new one, whole."""
     STATE.mkdir(parents=True, exist_ok=True)
-    (STATE / name).write_text(json.dumps(data), encoding="utf-8")
+    path = STATE / name
+    if path.exists():
+        path.open("r+b").close()  # a locked or read-only file raises here and is left alone
+    fd, tmp = tempfile.mkstemp(prefix=name + ".", suffix=".tmp", dir=str(STATE))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as h:
+            h.write(json.dumps(data))
+            h.flush()
+            os.fsync(h.fileno())
+        for tries_left in (4, 3, 2, 1, 0):
+            try:
+                os.replace(tmp, str(path))
+                break
+            except PermissionError:  # Windows: another hook process has the file open for a moment
+                if not tries_left:
+                    raise
+                time.sleep(0.05)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def load_tabs():
+    """(tabs, fault). fault is None for a good or missing file, the bytes of a damaged file, or an
+    exception when a navigation must not replace the file (unreadable now, or not a JSON object)."""
+    path = STATE / "tabs.json"
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        if isinstance(exc, FileNotFoundError) and not os.path.lexists(str(path)):
+            return {}, None
+        return {}, exc
+    try:
+        tabs = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return {}, raw
+    if not isinstance(tabs, dict):
+        return {}, TypeError(f"{path} does not hold a JSON object; the user has to look at it")
+    if not all(isinstance(v, str) for v in tabs.values()):
+        return {}, raw
+    return tabs, None
+
+
+def restart_tabs(raw, tab, dom):
+    """Copy the damaged bytes aside, then replace tabs.json in one step. The file is never missing in
+    between: a missing file means no tab was ever recorded, which would open the guard."""
+    now = time.strftime("%Y%m%d-%H%M%S")
+    n = 0
+    while True:
+        aside = STATE / (f"tabs.json.damaged-{now}" + (f"-{n}" if n else ""))
+        try:
+            h = aside.open("xb")
+            break
+        except FileExistsError:
+            n += 1
+    try:
+        with h:
+            h.write(raw)
+        save("tabs.json", {TABS_LOST: now, tab: dom})
+    except BaseException:
+        aside.unlink()  # tabs.json still holds these bytes
+        raise
+    audit("tabs-damaged", f"kept as {aside.name}")
+    sys.stderr.write(f"finwright guard: tabs.json was damaged and is kept as {aside.name}. Page actions "
+                     "stay blocked on every tab that is not navigated again.\n")
 
 
 def audit(decision, text):
@@ -206,18 +276,40 @@ def gate(event, tool_name, tool_input):
 
 
 def guard_chrome(event, short, tool_input):
-    tabs = load("tabs.json")
+    tabs, fault = load_tabs()
+    lost = fault is not None or TABS_LOST in tabs
+    tab = str(tool_input.get("tabId", ""))
     if short in CHROME_NAV_TOOLS:
         dom = domain_of(tool_input.get("url", ""))
         if dom and FIN_DOMAIN.search(dom):
             audit("deny-browser", f"navigate {dom}")
             pre("deny", f"finwright: browser automation on the financial site {dom} is not "
                         "allowed. Ask the user to look it up or download the file themselves.")
-        if "tabId" in tool_input:
-            tabs[str(tool_input["tabId"])] = dom
+        if lost and not (dom and re.fullmatch("[0-9]+", tab)):
+            if fault is None and short == "tabs_create_mcp" and not tool_input.get("url"):
+                sys.exit(0)  # an empty new tab; it stays unknown until it is navigated
+            audit("deny-tabs-lost", f"{short} without a tab and a site to record")
+            pre("deny", "finwright: the guard's record of the browser tabs was damaged, so it allows "
+                        "only a navigation it can record: one with a tabId and a full address.")
+        if isinstance(fault, Exception):
+            raise fault
+        if fault is not None:
+            restart_tabs(fault, tab, dom)
+        elif "tabId" in tool_input:
+            tabs[tab] = dom
             save("tabs.json", tabs)
         sys.exit(0)
     if short in CHROME_PAGE_TOOLS:
+        # A batch can name any tab inside its calls, so it is never known here.
+        if lost and (short == "browser_batch" or not re.fullmatch("[0-9]+", tab) or tab not in tabs):
+            approvals = load("approvals.json")
+            if approvals.pop(call_hash(CHROME_PREFIX + short, tool_input), None):
+                save("approvals.json", approvals)  # a code is for one attempt, and this was it
+            audit("deny-tabs-lost", f"{short} on tab {tab or '(none)'}")
+            pre("deny", "finwright: the guard's record of the browser tabs was damaged, so it cannot tell "
+                        "whether this tab is on a financial site. Page actions on a tab are allowed "
+                        "again after a navigation of that same tab to a full address, one call at a "
+                        "time (no browser_batch), each with its tabId.")
         dom = tabs.get(str(tool_input.get("tabId", "")), "")
         if dom and FIN_DOMAIN.search(dom):
             audit("deny-browser", f"{short} on {dom}")
