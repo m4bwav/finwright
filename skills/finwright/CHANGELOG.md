@@ -4,6 +4,17 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261222-3 · 2026-12-22 · `rental` prints the year at the upkeep owners report (0.19.0)
+- because: R-20261222-1
+- files: scripts/fw_rental.py (SURVEY_UPKEEP, cmd_rental, `--maintenance` help), SKILL.md (Buying a rental), RESEARCH.md, tests/test_fw.py (RentalTests), version files
+- The default maintenance line, 5% of effective rent, has no roof, furnace or kitchen in it. Owners of one-unit rentals report about 30% of rent for all upkeep. `rental` now adds two lines under the cash flow: that upkeep in dollars, and the NOI, cash flow and cap rate at it, with the `--maintenance` value that puts it in every line. The defaults and all earlier lines are unchanged.
+- A house at 250,000 let at 0.8% of its price a month, 7% loan: before, cash flow -64.11 a month; now also -492.44 at the upkeep owners report. A deal not used while building (315,000, own maintenance 8%) agrees with a calculation by hand to the cent.
+
+### C-20261222-2 · 2026-12-22 · The help explains every command (0.18.2)
+- because: `fw.py --help` listed 16 of its 63 commands without a word on what they do, and the wiki takes its command list from that help
+- files: scripts/fw.py, scripts/fw_goals.py, tests/test_fw.py (HelpText), version files
+- A test fails when a command has no line in the help.
+
 ### C-20261222-1 · 2026-12-22 · The description fits every agent; one version number everywhere (0.18.1)
 - because: Copilot CLI drops a skill whose description is over 1,024 characters (the limit of the Agent Skills format) and Codex cuts it there, so the skill was missing in one agent and lost its last triggers in the other (https://docs.nvidia.com/skills/skillevaluator/harness-check)
 - files: SKILL.md (description), scripts/fw.py (VERSION), tests/test_fw.py (SkillHeader), version files

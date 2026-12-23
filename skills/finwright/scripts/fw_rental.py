@@ -10,6 +10,8 @@ The defaults follow HOLD (Chader, Doty, McKissack, McKissack and Papasan): vacan
 management 10% and maintenance 5% of effective rent, leasing half a month's rent a year, insurance 0.5% of
 value a year, a $15 a month vacancy utilities allowance, a 10% discount target. The book is from 2013: the
 dollar allowance and the insurance share are dated and light for many markets; replace them with quotes.
+Its 5% maintenance has no roof, furnace or kitchen in it, so `rental` also prints the year at the upkeep that
+owners of one-unit rentals report (SURVEY_UPKEEP).
 """
 from __future__ import annotations
 
@@ -19,6 +21,10 @@ from decimal import Decimal, ROUND_HALF_UP
 from fw import CENT, DISCLAIMER, FwError, fmt, level_payment, money, pct
 
 HUNDRED = Decimal(100)
+# Repairs, grounds and capital works of a one-unit rental: dollars a year (of 2023) and a percent of gross rent. Fitted
+# to 708 homes in the federal Rental Housing Finance Survey of 2018 and 2021, then read once on the 2024 survey: 6% under
+# in total, within 19% in each quarter of rents.
+SURVEY_UPKEEP = (Decimal(2200), Decimal(17))
 
 
 def year_one_principal(loan: Decimal, rate: Decimal, payment: Decimal) -> Decimal:
@@ -109,6 +115,16 @@ def cmd_rental(args) -> None:
     print(f"  Mortgage payment          {fmt(-u['payment']):>14}   principal and interest on {fmt(u['loan'])}")
     print(f"  Cash flow                 {fmt(u['cash_flow']):>14}   a month, {fmt(yearly_cf)} a year"
           + ("" if u["cash_flow"] >= 0 else "  (negative: the deal takes a loss each month)"))
+    if rent > 0:
+        upkeep, held = SURVEY_UPKEEP[0] / 12 + rent * SURVEY_UPKEEP[1] / HUNDRED, u["lines"][2][1]
+        print("Upkeep as owners report it")
+        print(f"  Repairs, grounds and capital works (roof, furnace, kitchen): about {fmt(upkeep)} a month for a one-unit "
+              f"rental ({fmt(SURVEY_UPKEEP[0])} a year + {SURVEY_UPKEEP[1]}% of gross rent); the maintenance line holds {fmt(held)}")
+        if held < upkeep:
+            noi = u["noi"] + held - upkeep
+            share = (upkeep / u["eff"] * HUNDRED).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP) if u["eff"] > 0 else HUNDRED
+            print(f"  At that: NOI {fmt(noi)} and cash flow {fmt(noi - u['payment'])} a month, cap rate {ratio(noi * 12, value)}"
+                  + (f"; --maintenance {share} puts it in every line" if share < HUNDRED else ""))
     print("Screens")
     print(f"  Cap rate {ratio(u['noi'] * 12, value)}  (yearly NOI / value, ignores financing)")
     print(f"  Rent to value {ratio(rent, value)}  (gross monthly rent / value; the 1% rule "
@@ -171,7 +187,8 @@ def add_parsers(sub) -> None:
     s.add_argument("--vacancy", default="5", help="percent of gross rent (default 5)")
     s.add_argument("--management", default="10", help="percent of effective rent (default 10, even self-managed)")
     s.add_argument("--leasing", default="0.5", help="months of rent a year for leasing (default 0.5)")
-    s.add_argument("--maintenance", default="5", help="percent of effective rent (default 5; 3 to 10)")
+    s.add_argument("--maintenance", default="5",
+                   help="percent of effective rent (default 5: repairs only, no roof or furnace; owners report far more in all)")
     s.add_argument("--insurance", default="0.5", help="yearly percent of value (default 0.5, dated: get a quote)")
     s.add_argument("--utilities", default="15", help="monthly vacancy utilities allowance (default 15, dated)")
     s.add_argument("--hoa", default="0", help="monthly HOA and other")

@@ -205,7 +205,7 @@ def cmd_goal_check(args) -> None:
 def add_parsers(sub) -> None:
     g = sub.add_parser("goal", help="goals with a target, a date window and a priority class").add_subparsers(
         dest="sub", required=True)
-    s = g.add_parser("add")
+    s = g.add_parser("add", help="add a goal: an amount, a date and the accounts that count towards it")
     s.add_argument("id")
     s.add_argument("--name")
     s.add_argument("--target", required=True, help="amount in today's dollars")
@@ -216,7 +216,7 @@ def add_parsers(sub) -> None:
     s.add_argument("--monthly", help="planned saving toward it per month")
     s.add_argument("--note")
     s.set_defaults(fn=cmd_goal_add)
-    g.add_parser("list").set_defaults(fn=cmd_goal_list)
+    g.add_parser("list", help="list the goals").set_defaults(fn=cmd_goal_list)
     s = g.add_parser("check", help="seeded Monte Carlo chance of reaching each goal")
     s.add_argument("--paths", type=int, default=2000)
     s.add_argument("--seed", type=int, default=1)

@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -1078,6 +1079,17 @@ class RentalTests(unittest.TestCase):
         # 1,100 / 899.33 = 1.22
         self.assertIn("Debt service coverage 1.22 (NOI / mortgage payment); below the lender minimum 1.25", out)
 
+    def test_upkeep_owners_report(self):
+        # 183.33 + 17% of the rent = 523.33 against 5% of effective rent = 95; NOI 1,100 + 95 - 523.33 = 671.67; a year of it is 4.03% of value
+        out = self.out()
+        self.assertIn("about $523.33 a month for a one-unit rental ($2,200.00 a year + 17% of gross rent); "
+                      "the maintenance line holds $95.00", out)
+        self.assertIn("NOI $671.67 and cash flow -$227.66 a month, cap rate 4.03%; --maintenance 27.5 puts it in every line", out)
+        self.assertIn("$672.50   a month", self.out("--maintenance", "27.5"))  # the hint does what it says, within a dollar
+        self.assertNotIn("At that: NOI", self.out("--maintenance", "30"))  # already as much
+        self.assertNotIn("--maintenance", self.out("--rent", "150"))  # over 100% of the rent: no hint that cannot be typed
+        self.assertNotIn("Upkeep as owners", self.out("--rent", "0"))
+
     def test_lease_rent_gap(self):
         # leases 1,800: effective 1,710; expenses 171 + 75 + 85.50 + 333.33 + 83.33 + 15 = 763.17
         # NOI 946.83, cash flow 47.50; NOI drop 153.17*12 = 1,838 at 6.6% cap = 27,848.48
@@ -1142,6 +1154,22 @@ class SkillHeader(unittest.TestCase):
             self.assertEqual(json.loads((root / name).read_text(encoding="utf-8"))["version"], want, name)
         self.assertIn(f'VERSION = "{want}"', (root / "skills/finwright/scripts/fw.py").read_text(encoding="utf-8"))
         self.assertIn(f"\n  version: {want}\n", (root / "skills/finwright/SKILL.md").read_text(encoding="utf-8"))
+
+
+class HelpText(unittest.TestCase):
+    def test_help_explains_every_command(self):
+        """Someone who reads only the help, a person or an agent, must not have to guess."""
+        env = dict(os.environ, PYTHONIOENCODING="cp1252", COLUMNS="100")  # the console of a Windows machine
+
+        def bare(*group):
+            r = subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] / "skills/finwright/scripts/fw.py"), *group, "--help"], capture_output=True, timeout=60, env=env)
+            text = r.stdout.decode("cp1252")
+            self.assertEqual(r.returncode, 0, r.stderr.decode("cp1252", "replace"))
+            names = re.search(r"\{([\w,-]+)\}", text).group(1).split(",")
+            line = r"(?m)^ +%s\b(?:.*  +\S|[^\n]*\n {8,}\S)"
+            return [" ".join([*group, n]) for n in names if not re.search(line % re.escape(n), text)]
+
+        self.assertEqual(sum(([*bare(*g)] for g in ((), ("account",), ("balance",), ("monarch",), ("import",), ("holding",), ("flow",), ("config",), ("bond",), ("hunt",), ("mail",), ("goal",), ("market",))), []), [])
 
 
 if __name__ == "__main__":
