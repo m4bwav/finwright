@@ -31,6 +31,11 @@ Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (ID
 - files: data/rates.json (limits 2027, next_change), references/landscape.md (Big AI vendors; Watch list)
 - `fw.py limits --year 2027` now answers; the 415(c) figure is left out until read from Notice 2026-66. The landscape lists Claude Personal Finance as launched and read-only.
 
+### C-20261214-1 · 2026-12-14 · `market bounce` gives each share a 95% range and calls a coin flip unless the range leaves out the any-day share (0.18.1)
+- because: hit rates were printed without a range (https://github.com/ferall57/BIST100-Hybrid-AI-Quant reports them with a Wilson interval). On synthetic files the old ten-points-from-50% rule named a pattern in 14.0% of no-edge cases (21.0% held out), the new rule in 3.3% (5.5%), with a real next-day bounce still found in 193 of 200 files
+- files: scripts/fw_markets.py (`wilson`, `bounce` gains `range` and `differs`, output lines), references/markets.md (Commands, How to answer step 2), tests/test_fw.py (MarketsTest)
+- A share far from 50% on a few dozen drops was read as a pattern. Each share now carries its 95% Wilson range, and the call compares it with the stock's own any-day share, not with 50%.
+
 ### C-20261212-1 · 2026-12-12 · `rental` checks the stated rent against the leases and debt service coverage (0.18.0)
 - because: book harvest (Ken McElroy, The Advanced Guide to Real Estate Investing, ch. 4, 7, 8)
 - files: scripts/fw_rental.py (`--lease-rent`, `--min-dscr`), SKILL.md (Buying a rental), tests/test_fw.py (RentalTests), version files
