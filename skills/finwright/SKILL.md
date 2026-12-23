@@ -2,7 +2,7 @@
 name: finwright
 description: "Keep the user's own money records and run their net worth check locally: bank and credit card balances, 401k and IRA, savings bonds (I and EE), brokerage accounts, home and loans, every number from fw.py. Also allocation drift, fund fees, returns, contribution limits, net worth benchmarks, redacting statements. Use on 'net worth check', 'update my balances', 'what are my I bonds worth', 'import this statement' (QFX, OFX, CSV, Monarch export), 'am I on target', 'how much can I put in my 401k this year', 'find the retirement accounts from my old jobs in my email', 'net worth summary without dollar amounts', 'how do I get my bank data in', 'what should I do with $10k', 'should I pay off my house', 'should I buy the IPO after the first-day pop', 'how much of this stock should I buy', 'will it bounce after a drop', 'sell at a loss and buy back' (wash sales), 'which finance app or AI tool should I use', 'refresh finwright'. Recommends with reasons and the user decides; read-only: never logs in, never moves money."
 metadata:
-  version: 0.19.0
+  version: 0.19.1
 ---
 
 # finwright

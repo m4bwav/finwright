@@ -4,6 +4,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261222-4 · 2026-12-22 · A damaged tab record denies page actions (0.19.1)
+- because: the guard read a damaged `tabs.json` as empty, so page actions passed on every tab, and the next navigation saved over the file
+- files: hooks/fw_guard.py (load_tabs, restart_tabs, take_turn, guard_chrome), tests/test_fw_guard.py, references/safeguards.md (Known limits of the guard), version files
+- Page actions are denied on each tab until the guard has recorded that tab again. The damaged file is kept as `tabs.json.damaged-<time>`, and parallel navigations take turns.
+
 ### C-20261222-3 · 2026-12-22 · `rental` prints the year at the upkeep owners report (0.19.0)
 - because: R-20261222-1
 - files: scripts/fw_rental.py (SURVEY_UPKEEP, cmd_rental, `--maintenance` help), SKILL.md (Buying a rental), RESEARCH.md, tests/test_fw.py (RentalTests), version files
