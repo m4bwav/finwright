@@ -1119,7 +1119,7 @@ class DamagedRecords(Household):
     def test_what_cannot_be_read_is_left_alone(self):
         add = ("account", "add", "third", "--type", "cash")
         good = self.acc.read_bytes()
-        for bad, says in ((good.decode().encode("utf-16"), "not UTF-8"), (b"", "no column id"), (b"\0" * 90, "no column id"),
+        for bad, says in ((good.decode().encode("utf-16"), "not UTF-8"), (b"", "no column id"), (b"\0" * 90, "nothing was changed"),
                           (good.replace(b",", b";"), "no column id"), (good.replace(b"last4", b"digits"), "no column last4"),
                           (good[:-12], "cut off after 2 of 6"), (good + b"x,y,cash,Bank, Inc,,,\n", "8 values for 6 columns"),
                           (good + b'x,y,cash,"' + b"a" * 140000 + b'",,\n', "field larger")):
