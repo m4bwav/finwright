@@ -24,7 +24,7 @@ import urllib.request
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, getcontext
 from pathlib import Path
 
-VERSION = "0.19.2"
+VERSION = "0.19.3"
 getcontext().prec = 28
 CENT = Decimal("0.01")
 DISCLAIMER = ("Use at your own risk: guidance from your own records and published research, not a licensed "
@@ -91,12 +91,12 @@ def money(text: str | int | float | Decimal) -> Decimal:
 
 
 def fmt(v: Decimal) -> str:
-    q = v.quantize(CENT, rounding=ROUND_HALF_UP)
+    q = v.quantize(CENT, rounding=ROUND_HALF_UP) + 0  # + 0 turns a negative zero into zero
     return f"-${-q:,.2f}" if q < 0 else f"${q:,.2f}"
 
 
 def pct(v: Decimal) -> str:
-    return f"{(v * 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)}%"
+    return f"{(v * 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) + 0}%"
 
 
 def parse_date(s: str) -> dt.date:
@@ -832,14 +832,15 @@ def fee_projection(hs: list[dict], val: Decimal, g: Decimal, admin: Decimal) -> 
 
 # ---------- returns ----------
 
-def xirr(flows: list[tuple[dt.date, Decimal]]) -> Decimal:
-    """Annual money-weighted return. flows: investor view (deposits negative, ending value positive)."""
+def xirr(flows: list[tuple[dt.date, Decimal]], per: int = 365) -> Decimal:
+    """Money-weighted return over `per` days, a year by default. flows: investor view (deposits negative, ending
+    value positive)."""
     if not any(a < 0 for _, a in flows) or not any(a > 0 for _, a in flows):
         raise FwError("XIRR needs at least one deposit and one ending value")
     t0 = min(t for t, _ in flows)
 
     def npv(r: Decimal) -> Decimal:
-        return sum((a / (1 + r) ** (Decimal((t - t0).days) / Decimal(365)) for t, a in flows), Decimal(0))
+        return sum((a / (1 + r) ** (Decimal((t - t0).days) / Decimal(per)) for t, a in flows), Decimal(0))
 
     lo, hi = Decimal("-0.99"), Decimal("10")
     flo, fhi = npv(lo), npv(hi)
@@ -895,9 +896,14 @@ def cmd_returns(args) -> None:
               if r["account"] == args.account and (start < parse_date(r["date"]) <= end or
                                                    (not flows and parse_date(r["date"]) <= end))]
     flows.append((end, Decimal(bal["value"])))
-    r = xirr(flows)
-    print(f"{args.account}: money-weighted return (XIRR) {pct(r)} a year from {min(t for t, _ in flows)} "
-          f"to {bal['date']} over {len(flows)} cash flow(s)")
+    first = min(t for t, _ in flows)
+    held = (end - first).days
+    if held < 1:
+        raise FwError(f"{args.account} has records of one day only; a return needs a later balance")
+    # a few good days, annualised, are thousands of percent and past what xirr looks for
+    mine = f"{pct(xirr(flows))} a year" if held >= 365 else \
+        f"{pct(xirr(flows, held))} over {held} days (not annualised under a year)"
+    print(f"{args.account}: money-weighted return (XIRR) {mine} from {first} to {bal['date']} over {len(flows)} cash flow(s)")
     points = {row["date"]: Decimal(row["value"]) for row in hist if row["date"] <= bal["date"]}  # last per day
     deposits = [(parse_date(row["date"]), Decimal(row["amount"])) for row in read_rows(d, "flows.csv")
                 if row["account"] == args.account]

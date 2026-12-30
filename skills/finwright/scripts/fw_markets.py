@@ -85,7 +85,7 @@ def returns(rows: list[dict]) -> list[float]:
 
 
 def pc(x: float) -> str:
-    return f"{x * 100:+.1f}%"
+    return f"{round(x * 100, 1) + 0.0:+.1f}%"  # + 0.0 turns a negative zero into zero
 
 
 def realized_vol(rets: list[float]) -> float | None:
