@@ -4,6 +4,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261230-3 · 2026-12-30 · Property companies: FFO, not earnings, and what a private property deal needs asked (0.19.5)
+- because: R-20261230-1; new-listings.md had a method for banks, cyclical, declining and research-heavy firms and none for a REIT, whose earnings look too small for its dividend four years in five.
+- files: references/new-listings.md (A value of your own), references/portfolio-care.md (Rough order), version files
+- Two bullets and a sentence, no code. The book ranks debt first; our own count did not bear that out, so the page says so.
+
 ### C-20261230-2 · 2026-12-30 · `market fetch` checks the seam between two pulls (0.19.4)
 - because: a 4-for-1 split between two pulls left cached prices of 200 before new ones of 50, and nothing said so: `stats` then showed a drawdown of -82.8% instead of -31.1%. A ticker that had passed to another company made one file of the two. That a source rewrites its past after a split, and that tickers change hands, are from Khraisha, *Financial Data Engineering*, ch. 3 and 9; the check itself is ours.
 - files: scripts/fw_markets.py (`seam`, `join_prices`, `cmd_fetch`), references/markets.md (Commands), tests/test_fw.py (MarketFetchTest), version files
