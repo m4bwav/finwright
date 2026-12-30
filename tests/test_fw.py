@@ -234,7 +234,27 @@ class FwTest(Household):
         self.fw("balance", "set", "new", "1100", "--as-of", "2026-01-01")
         self.assertIn("(XIRR) 10.00% a year", self.fw("returns", "new"))
 
+    def test_returns_at_the_edges(self):
+        def account(name, *rows):
+            self.fw("account", "add", name, "--type", "taxable")
+            for day, amount in rows:
+                self.fw("balance", "set", name, "--as-of", day, "--", amount)
+        account("overdrawn", ("2025-09-30", "-400"), ("2025-12-29", "1105"))
+        self.fw("flow", "add", "overdrawn", "1500", "--date", "2025-11-14")
+        self.assertIn("(XIRR) 1.44% over 90 days", self.fw("returns", "overdrawn"))  # a second answer lies far off
+        account("lost", ("2025-11-29", "1000"), ("2025-12-29", "0"))
+        self.assertIn("(XIRR) -100.00% over 30 days", self.fw("returns", "lost"))
+        account("nearly", ("2025-11-29", "1000"), ("2025-12-29", "5"))
+        self.assertIn("(XIRR) -99.50% over 30 days", self.fw("returns", "nearly"))
+        account("many", ("2025-11-29", "100"), ("2025-12-29", "1500"))
+        self.assertIn("(XIRR) 1400.00% over 30 days", self.fw("returns", "many"))
+        account("corrected", ("2025-09-20", "1000"), ("2025-09-20", "2000"), ("2025-12-29", "2200"))
+        self.assertIn("(XIRR) 10.00% over 100 days", self.fw("returns", "corrected"))
+
     def test_zero_has_no_minus_sign(self):
+        self.assertEqual(fw.percent_view({"as_of": "2025-01-01", "assets": "100000", "total": "-0.004", "liabilities": "100000.004",
+                                          "liquid": "0", "investable": "0", "by_type": {}, "warnings": [], "version": "x"}
+                                         )["of_assets"]["net_worth"], "0.0000")
         self.assertEqual([fw.fmt(Decimal(v)) for v in ("-0.004", "-0.005", "0", "-1234.5")],
                          ["$0.00", "-$0.01", "$0.00", "-$1,234.50"])
         self.assertEqual([fw.pct(Decimal(v)) for v in ("-0.00001", "-0.0001", "0.1")], ["0.00%", "-0.01%", "10.00%"])

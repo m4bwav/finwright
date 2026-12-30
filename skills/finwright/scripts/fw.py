@@ -670,7 +670,7 @@ def percent_view(nw: dict) -> dict:
     assets = Decimal(nw["assets"])
     if assets <= 0:
         raise FwError("no assets recorded, so there is nothing to show as shares")
-    share = lambda v: str((Decimal(v) / assets).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP))  # noqa: E731
+    share = lambda v: str((Decimal(v) / assets).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP) + 0)  # noqa: E731
     return {"as_of": nw["as_of"],
             "of_assets": {"net_worth": share(nw["total"]), "liabilities": share(nw["liabilities"]),
                           "liquid": share(nw["liquid"]), "investable": share(nw["investable"])},
@@ -835,6 +835,8 @@ def fee_projection(hs: list[dict], val: Decimal, g: Decimal, admin: Decimal) -> 
 def xirr(flows: list[tuple[dt.date, Decimal]], per: int = 365) -> Decimal:
     """Money-weighted return over `per` days, a year by default. flows: investor view (deposits negative, ending
     value positive)."""
+    if any(a < 0 for _, a in flows) and flows[-1][1] == 0 and all(a <= 0 for _, a in flows):
+        return Decimal(-1)  # all of it is gone
     if not any(a < 0 for _, a in flows) or not any(a > 0 for _, a in flows):
         raise FwError("XIRR needs at least one deposit and one ending value")
     t0 = min(t for t, _ in flows)
@@ -842,10 +844,17 @@ def xirr(flows: list[tuple[dt.date, Decimal]], per: int = 365) -> Decimal:
     def npv(r: Decimal) -> Decimal:
         return sum((a / (1 + r) ** (Decimal((t - t0).days) / Decimal(per)) for t, a in flows), Decimal(0))
 
-    lo, hi = Decimal("-0.99"), Decimal("10")
-    flo, fhi = npv(lo), npv(hi)
-    if flo * fhi > 0:
-        raise FwError("XIRR has no solution between -99% and 1000% for these flows")
+    # an overdrawn balance can give two answers, so look from no return outwards and take the first change of sign
+    grid = [Decimal(x) for x in ("-0.9999", "-0.99", "-0.9", "-0.7", "-0.5", "-0.3", "-0.2", "-0.1", "-0.05", "0",
+                                 "0.05", "0.1", "0.2", "0.3", "0.5", "0.7", "1", "2", "4", "10", "100")]
+    at = [npv(r) for r in grid]
+    spans = [i for i in range(len(grid) - 1) if at[i] * at[i + 1] <= 0]
+    if not spans:
+        raise FwError("XIRR has no solution between -99.99% and 10,000% for these flows")
+    i = min(spans, key=lambda i: min(abs(grid[i]), abs(grid[i + 1])))
+    lo, hi, flo, fhi = grid[i], grid[i + 1], at[i], at[i + 1]
+    if flo == 0 or fhi == 0:
+        return lo if flo == 0 else hi
     for _ in range(200):
         mid = (lo + hi) / 2
         fm = npv(mid)
@@ -891,7 +900,8 @@ def cmd_returns(args) -> None:
     start, end = parse_date(hist[0]["date"]), parse_date(bal["date"])
     # investor view: the opening balance and each contribution are money paid in (negative),
     # the closing balance is money that could be taken out (positive)
-    flows = [(start, -Decimal(hist[0]["value"]))] if Decimal(hist[0]["value"]) and start < end else []
+    opening = Decimal([r for r in hist if r["date"] == hist[0]["date"]][-1]["value"])  # a correction the same day counts
+    flows = [(start, -opening)] if opening and start < end else []
     flows += [(parse_date(r["date"]), -Decimal(r["amount"])) for r in read_rows(d, "flows.csv")
               if r["account"] == args.account and (start < parse_date(r["date"]) <= end or
                                                    (not flows and parse_date(r["date"]) <= end))]
