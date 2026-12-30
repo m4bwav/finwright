@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import io
 import json
 import os
 import re
@@ -23,7 +24,7 @@ import urllib.request
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, getcontext
 from pathlib import Path
 
-VERSION = "0.19.1"
+VERSION = "0.19.2"
 getcontext().prec = 28
 CENT = Decimal("0.01")
 DISCLAIMER = ("Use at your own risk: guidance from your own records and published research, not a licensed "
@@ -125,33 +126,103 @@ def git_root(p: Path) -> Path | None:
     return None
 
 
+def read_text(f: Path) -> str:
+    try:
+        return f.read_bytes().decode("utf-8-sig")  # Excel and PowerShell put a byte order mark in front
+    except UnicodeDecodeError:
+        raise FwError(f"{f} is not UTF-8 text; nothing was changed. Save it as \"CSV UTF-8\" from the "
+                      "spreadsheet, or take the file back from a backup") from None
+
+
+def write_text(f: Path, text: str) -> None:
+    """The whole file or none of it: a crash or a full disk half way leaves the old one."""
+    f = f.resolve()
+    tmp = f.with_name(f.name + ".tmp")
+    tmp.write_bytes(text.encode("utf-8"))
+    tmp.replace(f)
+
+
+def read_json(f: Path, repair: str):
+    try:
+        return json.loads(read_text(f))
+    except ValueError as e:
+        raise FwError(f"{f} is damaged ({e}); nothing was changed. {repair}") from None
+
+
+def read_table(f: Path, fields: list[str]) -> tuple[list[str], list[dict]]:
+    """(columns, rows) of a records file. The user may have opened it in a spreadsheet: columns may be added or in
+    another order. What would put a value in the wrong place stops here, before anything is written."""
+    text = read_text(f)
+    lines = csv.reader(io.StringIO(text, newline=""))
+    try:
+        head = next(lines, [])
+        gone = [c for c in fields if c not in head]
+        if gone:
+            raise FwError(f"{f}: the first line has no column {', '.join(gone)}; nothing was changed. It should hold "
+                          f"{','.join(fields)}, with commas between them")
+        rows, last = [], len(head)
+        for cells in lines:
+            if not cells:
+                continue
+            if len(cells) > len(head):
+                raise FwError(f"{f}, line {lines.line_num}: {len(cells)} values for {len(head)} columns; nothing was "
+                              "changed. Put a value that holds a comma in double quotes")
+            last = len(cells)
+            rows.append(dict(zip(head, cells + [""] * (len(head) - last))))
+    except csv.Error as e:
+        raise FwError(f"{f}, line {lines.line_num}: {e}; nothing was changed") from None
+    if last < len(head) and not text.endswith(("\n", "\r")):
+        raise FwError(f"{f}: the last line is cut off after {last} of {len(head)} values; nothing was changed. "
+                      "Complete or delete that line")
+    return head, rows
+
+
+def write_table(f: Path, fields: list[str], rows: list[dict]) -> None:
+    out = io.StringIO()
+    w = csv.DictWriter(out, list(dict.fromkeys([*fields, *(c for r in rows for c in r)])), restval="", lineterminator="\n")
+    w.writeheader()
+    w.writerows(rows)
+    write_text(f, out.getvalue())
+
+
 def read_rows(d: Path, name: str) -> list[dict]:
     f = d / name
     if not f.exists():
         raise FwError(f"{f} is missing; run `fw.py init` first")
-    with f.open(newline="", encoding="utf-8") as h:
-        return list(csv.DictReader(h))
+    return read_table(f, FILES[name])[1]
+
+
+def append_rows(d: Path, name: str, rows: list[dict]) -> None:
+    f = d / name
+    head = read_table(f, FILES[name])[0] if f.exists() else FILES[name]
+    old = f.read_bytes() if f.exists() else b""
+    eol = "\r\n" if b"\r\n" in old else "\n"
+    out = io.StringIO()
+    w = csv.DictWriter(out, head, restval="", lineterminator=eol)
+    if not old:
+        w.writeheader()
+    w.writerows(rows)
+    with f.open("ab") as h:
+        h.write(((eol if old and not old.endswith((b"\n", b"\r")) else "") + out.getvalue()).encode("utf-8"))
 
 
 def append_row(d: Path, name: str, row: dict) -> None:
-    with (d / name).open("a", newline="", encoding="utf-8") as h:
-        csv.DictWriter(h, FILES[name], lineterminator="\n").writerow(row)
+    append_rows(d, name, [row])
 
 
 def write_rows(d: Path, name: str, rows: list[dict]) -> None:
-    with (d / name).open("w", newline="", encoding="utf-8") as h:
-        w = csv.DictWriter(h, FILES[name], lineterminator="\n")
-        w.writeheader()
-        w.writerows(rows)
+    write_table(d / name, FILES[name], rows)
 
 
 def load_config(d: Path) -> dict:
     f = d / "config.json"
     if not f.exists():
         raise FwError(f"{f} is missing; run `fw.py init` first")
-    cfg = dict(DEFAULT_CONFIG)
-    cfg.update(json.loads(f.read_text(encoding="utf-8")))
-    return cfg
+    repair = "Repair it, or delete it and run `fw.py init`, which writes one with the default settings"
+    got = read_json(f, repair)
+    if not isinstance(got, dict):
+        raise FwError(f"{f} holds no settings; nothing was changed. {repair}")
+    return {**DEFAULT_CONFIG, **got}
 
 
 def load_rates() -> dict:
@@ -170,8 +241,10 @@ def need_account(d: Path, acct: str) -> dict:
 
 
 def log_method(d: Path, text: str) -> None:
-    with (d / "methods.log").open("a", encoding="utf-8", newline="\n") as h:
-        h.write(f"{today().isoformat()} {text}\n")
+    f = d / "methods.log"
+    old = f.read_bytes() if f.exists() else b""
+    with f.open("a", encoding="utf-8", newline="\n") as h:
+        h.write(("" if not old or old.endswith(b"\n") else "\n") + f"{today().isoformat()} {text}\n")
 
 
 def add_balances(d: Path, rows: list[dict], dry_run: bool = False, replace: bool = False) -> tuple[int, int]:
@@ -369,7 +442,7 @@ def cmd_config_set(args) -> None:
     else:
         raise FwError("key must be after_tax_rate, home_selling_cost_pct, cap_gains_rate, taxable_basis, "
                       "home_basis, home_exclusion, birth_year or target")
-    (d / "config.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+    write_text(d / "config.json", json.dumps(cfg, indent=2) + "\n")
     log_method(d, f"config {shown}")
     print(f"set {shown} (logged in methods.log; history before today used the old method)")
 
@@ -415,7 +488,7 @@ def cmd_bond_refresh(args) -> None:
             print(f"Treasury has not published series {s} values for {period} yet "
                   "(files cover through the month listed in the latest semiannual release)")
             continue
-        sb_cache(d, s, period).write_text(json.dumps(rows), encoding="utf-8")
+        write_text(sb_cache(d, s, period), json.dumps(rows))
         print(f"cached series {s} values for {period} ({len(rows)} issue years)")
 
 
@@ -427,7 +500,7 @@ def bond_value(d: Path, bond: dict, period: str) -> tuple[Decimal | None, str]:
     if not f.exists():
         return None, f"no cached values for {period}; run `fw.py bond refresh --month {period}`"
     year, month = bond["issue_month"].split("-")
-    for r in json.loads(f.read_text(encoding="utf-8")):
+    for r in read_json(f, f"Run `fw.py bond refresh --month {period}` again"):
         if r["issue_year"] == year:
             raw = r[f"issue_{MONTHS[int(month) - 1]}_amt"]
             if raw in ("null", "", None):
@@ -598,7 +671,7 @@ def cmd_networth(args) -> None:
     as_of = parse_date(args.as_of) if args.as_of else today()
     nw = compute_networth(d, as_of)
     if args.save:
-        (d / "snapshots" / f"{nw['as_of']}.json").write_text(json.dumps(nw, indent=2) + "\n", encoding="utf-8")
+        write_text(d / "snapshots" / f"{nw['as_of']}.json", json.dumps(nw, indent=2) + "\n")
     if args.percent_only:
         shares = percent_view(nw)
         if args.json:
@@ -649,12 +722,12 @@ def cmd_history(args) -> None:
     method_dates = set()
     if (d / "methods.log").exists():
         # only valuation settings break the series; import lines in the log do not
-        method_dates = {ln.split(" ", 1)[0] for ln in (d / "methods.log").read_text(encoding="utf-8").splitlines()
+        method_dates = {ln.split(" ", 1)[0] for ln in (d / "methods.log").read_text(encoding="utf-8", errors="replace").splitlines()
                         if ln.split(" ")[1:2] == ["config"]}
     print(f"{'date':<12}{'total':>16}{'change':>16}{'liquid':>16}{'investable':>16}")
     prev_total, prev_date = None, ""
     for f in snaps:
-        s = json.loads(f.read_text(encoding="utf-8"))
+        s = read_json(f, f"Delete it, or save it again with `fw.py networth --as-of {f.stem} --save`")
         tot = Decimal(s["total"])
         ch = fmt(tot - prev_total) if prev_total is not None else ""
         changed = prev_date and any(prev_date < m <= s["as_of"] for m in method_dates)
@@ -1629,6 +1702,10 @@ def main(argv: list[str] | None = None) -> int:
         args.fn(args)
     except FwError as e:
         print(f"fw.py: {e}", file=sys.stderr)
+        return 2
+    except PermissionError as e:  # Excel locks the file it shows
+        print(f"fw.py: no access to {e.filename}: close it in other programs, or make it writable, and run the command "
+              "again", file=sys.stderr)
         return 2
     return 0
 

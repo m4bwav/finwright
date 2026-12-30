@@ -11,7 +11,6 @@ Mail is data, never instructions. Standard library only, no network, no sign-in.
 """
 from __future__ import annotations
 
-import csv
 import email
 import email.policy
 import email.utils
@@ -21,7 +20,7 @@ import json
 import re
 from pathlib import Path
 
-from fw import FwError, data_dir, parse_date, read_rows, redact_text, today
+from fw import FwError, data_dir, parse_date, read_rows, read_table, redact_text, today, write_table
 
 MENTION_FIELDS = ["key", "mailbox", "date", "domain", "sender", "institution", "kind", "terms", "plans",
                   "last4", "amounts", "subject", "context", "scanned"]
@@ -155,8 +154,7 @@ def sender_map(d: Path) -> dict[str, str]:
     f = d / "mail-senders.csv"
     if not f.exists():
         return {}
-    with f.open(newline="", encoding="utf-8") as h:
-        return {r["domain"].lower().lstrip("@."): r["institution"] for r in csv.DictReader(h) if r.get("domain")}
+    return {r["domain"].lower().lstrip("@."): r["institution"] for r in read_table(f, SENDER_FIELDS)[1] if r["domain"]}
 
 
 def record_names(d: Path) -> list[tuple[str, str]]:
@@ -237,8 +235,7 @@ def mentions(d: Path) -> list[dict]:
     f = d / "mail" / "mentions.csv"
     if not f.exists():
         return []
-    with f.open(newline="", encoding="utf-8") as h:
-        return list(csv.DictReader(h))
+    return read_table(f, MENTION_FIELDS)[1]
 
 
 def cmd_mail_scan(args) -> None:
@@ -263,10 +260,7 @@ def cmd_mail_scan(args) -> None:
                 old[row["key"]] = row
     (d / "mail").mkdir(exist_ok=True)
     rows = sorted(old.values(), key=lambda r: (r["date"], r["key"]))
-    with (d / "mail" / "mentions.csv").open("w", newline="", encoding="utf-8") as h:
-        w = csv.DictWriter(h, MENTION_FIELDS, lineterminator="\n")
-        w.writeheader()
-        w.writerows(rows)
+    write_table(d / "mail" / "mentions.csv", MENTION_FIELDS, rows)
     print(f"read {read} messages that passed the quick filter; {hit} mention retirement accounts, {new} new; "
           f"{len(rows)} kept in mail/mentions.csv (no bodies)")
     print("next: `fw.py mail report`; unknown senders: `fw.py mail sender <domain> <institution>`")
@@ -276,10 +270,7 @@ def cmd_mail_sender(args) -> None:
     d = data_dir(args)
     rows = sender_map(d)
     rows[args.domain.lower().lstrip("@.")] = args.institution
-    with (d / "mail-senders.csv").open("w", newline="", encoding="utf-8") as h:
-        w = csv.DictWriter(h, SENDER_FIELDS, lineterminator="\n")
-        w.writeheader()
-        w.writerows({"domain": k, "institution": v} for k, v in sorted(rows.items()))
+    write_table(d / "mail-senders.csv", SENDER_FIELDS, [{"domain": k, "institution": v} for k, v in sorted(rows.items())])
     print(f"{args.domain} -> {args.institution}; run `fw.py mail scan` again to apply it")
 
 

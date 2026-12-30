@@ -20,7 +20,7 @@ from fw import (
     LIABILITY_TYPES,
     accounts,
     add_balances,
-    append_row,
+    append_rows,
     data_dir,
     file_label,
     fmt,
@@ -37,7 +37,7 @@ from fw import (
 def cmd_import_balances(args) -> None:
     d = data_dir(args)
     known = accounts(d)
-    n = 0
+    new = []  # all or nothing: a bad line in the middle must not leave the lines before it recorded
     with open(args.file, newline="", encoding="utf-8-sig") as h:
         for r in csv.DictReader(h):
             acct = (r.get("account") or "").strip()
@@ -46,11 +46,11 @@ def cmd_import_balances(args) -> None:
             v = money(r["value"])
             if known[acct]["type"] in LIABILITY_TYPES:
                 v = abs(v)
-            append_row(d, "balances.csv", {"date": parse_date(r["date"]).isoformat(), "account": acct,
-                                           "value": str(v), "source": r.get("source") or args.source,
-                                           "method": r.get("method", ""), "note": r.get("note", "")})
-            n += 1
-    print(f"imported {n} balance row(s) from {args.file}")
+            new.append({"date": parse_date(r["date"]).isoformat(), "account": acct, "value": str(v),
+                        "source": r.get("source") or args.source, "method": r.get("method", ""),
+                        "note": r.get("note", "")})
+    append_rows(d, "balances.csv", new)
+    print(f"imported {len(new)} balance row(s) from {args.file}")
 
 
 def monarch_map(d: Path) -> dict[str, str]:
