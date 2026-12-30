@@ -16,7 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from fw import (DISCLAIMER, FwError, accounts, data_dir, fmt, latest_balances, latest_holdings, money,
-                parse_date, today)
+                parse_date, read_table, today, write_table)
 
 GOAL_FIELDS = ["id", "name", "target", "earliest", "by", "class", "accounts", "monthly", "note"]
 CLASSES = ("essential", "important", "aspirational")
@@ -38,15 +38,11 @@ def read_goals(d: Path) -> list[dict]:
     f = goals_file(d)
     if not f.exists():
         return []
-    with f.open(newline="", encoding="utf-8") as h:
-        return list(csv.DictReader(h))
+    return read_table(f, GOAL_FIELDS)[1]
 
 
 def write_goals(d: Path, rows: list[dict]) -> None:
-    with goals_file(d).open("w", newline="", encoding="utf-8") as h:
-        w = csv.DictWriter(h, GOAL_FIELDS, lineterminator="\n")
-        w.writeheader()
-        w.writerows(rows)
+    write_table(goals_file(d), GOAL_FIELDS, rows)
 
 
 def parse_shares(text: str, known: dict) -> list[tuple[str, Decimal]]:

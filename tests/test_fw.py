@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills" / "finwright" / "scripts"))
 import fw  # noqa: E402
@@ -28,7 +29,7 @@ def run(*argv) -> tuple[int, str, str]:
     return code, out.getvalue(), err.getvalue()
 
 
-class FwTest(unittest.TestCase):
+class Household(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.d = str(Path(self.tmp.name) / "data")
@@ -59,6 +60,8 @@ class FwTest(unittest.TestCase):
         self.fw("balance", "set", "visa", "1500", "--as-of", "2026-10-05")
         self.fw("balance", "set", "match", "4000", "--as-of", "2026-09-30")
 
+
+class FwTest(Household):
     # ---- parsing ----
     def test_money_formats(self):
         self.assertEqual(fw.money("$1,234.50"), Decimal("1234.50"))
@@ -1050,6 +1053,163 @@ class MarketsTest(FwTest):
         self.assertIn("need a header with date and close", run("--data", self.d, "market", "stats", str(f))[2])
         f.write_text("Date,Close\n2026-01-01,5\n2026-01-01,6\n")
         self.assertIn("appears twice", run("--data", self.d, "market", "stats", str(f))[2])
+
+
+class DamagedRecords(Household):
+    """Files that a spreadsheet, an editor or a power cut changed between two commands"""
+    def setUp(self):
+        super().setUp()
+        self.fw("account", "add", "checking", "--type", "cash", "--last4", "1111")
+        self.fw("account", "add", "brokerage", "--type", "taxable")
+        self.fw("balance", "set", "checking", "5000", "--as-of", "2026-10-01")
+        self.fw("mail", "sender", "bank.example", "Example Bank")
+        self.acc = Path(self.d) / "accounts.csv"
+
+    def ids(self, name="accounts.csv", col="id"):
+        return [r[col] for r in fw.read_rows(Path(self.d), name)]
+
+    def refused(self, *argv, says, name="accounts.csv"):
+        f = Path(self.d) / name
+        before = f.read_bytes()
+        code, _, err = run("--data", self.d, *argv)
+        self.assertEqual((code, f.read_bytes()), (2, before), err)
+        self.assertIn(says, err)
+        self.assertIn(name, err)
+
+    def test_no_last_line_end(self):
+        for end, eol in ((b"\n", b"\n"), (b"\r\n", b"\r\n")):
+            self.acc.write_bytes(self.acc.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", end).rstrip())
+            n = len(self.ids())
+            self.fw("account", "add", f"third{n}", "--type", "cash")
+            self.assertEqual(self.ids()[-1], f"third{n}")
+            self.assertEqual(len(self.ids()), n + 1)
+            self.assertTrue(self.acc.read_bytes().endswith(eol))
+        self.assertNotIn(b"\n\r", self.acc.read_bytes())
+
+    def test_a_column_the_user_added_stays(self):
+        lines = self.acc.read_text(encoding="utf-8").splitlines()
+        self.acc.write_text("\n".join([lines[0] + ",mine"] + [x + ",keep" for x in lines[1:]]) + "\n", encoding="utf-8")
+        self.fw("account", "update", "checking", "--note", "hello")
+        self.fw("account", "add", "third", "--type", "cash")
+        rows = fw.read_rows(Path(self.d), "accounts.csv")
+        self.assertEqual([(r["id"], r["mine"]) for r in rows], [("checking", "keep"), ("brokerage", "keep"), ("third", "")])
+        self.assertIn("hello", rows[0]["notes"])
+
+    def test_an_added_column_stays_in_the_lists_too(self):
+        self.fw("monarch", "map", "Everyday", "checking")
+        mbox = Path(self.d) / "in.eml"
+        mbox.write_bytes(b"From: Bank <statements@example.com>\nSubject: Your 401(k) statement\nMessage-ID: <1@x>\n"
+                         b"Date: Mon, 05 Jan 2026 10:00:00 +0000\n\nYour 401(k) plan statement is ready.\n")
+        scan = ("mail", "scan", str(mbox))
+        self.fw(*scan)
+        for name, cmds in {"monarch-map.csv": [("monarch", "map", "Savings", "checking"), ("monarch", "map", "Everyday", "brokerage")],
+                           "mail-senders.csv": [("mail", "sender", "fund.example", "Fund"), ("mail", "sender", "bank.example", "B")],
+                           "mail/mentions.csv": [scan]}.items():
+            f = Path(self.d) / name
+            lines = f.read_text(encoding="utf-8").splitlines()
+            f.write_text("\n".join([lines[0] + ",mine"] + [x + ",keep" for x in lines[1:]]) + "\n", encoding="utf-8")
+            for cmd in cmds:
+                self.fw(*cmd)
+                self.assertEqual(f.read_text(encoding="utf-8").count(",keep"), len(lines) - 1, cmd)
+
+    def test_a_column_that_stands_twice(self):
+        head, *rest = self.acc.read_text(encoding="utf-8").splitlines()
+        update = ("account", "update", "checking", "--note", "x")
+        for extra, cells, says in ((",name", ",Other", "holds name twice"), (",,", ",left,right", "line 2: a value stands"),
+                                   (",a,a", ",left,right", "line 2: a value stands")):
+            self.acc.write_text("\n".join([head + extra] + [x + cells for x in rest]) + "\n", encoding="utf-8")
+            self.refused(*update, says=says)
+        self.acc.write_text("\n".join([head + ",,"] + [x + ",," for x in rest]) + "\n", encoding="utf-8")
+        self.fw(*update)
+        self.assertEqual(self.ids(), ["checking", "brokerage"])
+
+    def test_a_locked_file_is_named_and_nothing_is_left_beside_it(self):
+        before = self.acc.read_bytes()
+        with mock.patch.object(Path, "replace", side_effect=PermissionError(13, "Access is denied", "accounts.csv.1.tmp")):
+            self.refused("account", "update", "checking", "--note", "x", says=f"no access to {self.acc.resolve()}:")
+        self.assertEqual((self.acc.read_bytes(), list(Path(self.d).glob("*.tmp"))), (before, []))
+
+    def test_an_import_that_cannot_be_read(self):
+        f = Path(self.d) / "in.csv"
+        for raw, says in (("date,account\n2026-01-01,checking\n".encode(), "no column value"),
+                          ("date,account,value\n2026-01-01,checking,5\n".encode("utf-16"), "not UTF-8"),
+                          ("date,account,value\n2026-01-01,checking,1,234.56\n".encode(), "4 values for 3 columns")):
+            f.write_bytes(raw)
+            before = (Path(self.d) / "balances.csv").read_bytes()
+            self.refused("import", "balances", str(f), says=says, name="in.csv")
+            self.assertEqual((Path(self.d) / "balances.csv").read_bytes(), before)
+
+    def test_columns_in_another_order(self):
+        rows = fw.read_rows(Path(self.d), "accounts.csv")
+        cols = ["type", "id", "notes", "name", "last4", "institution"]
+        self.acc.write_text("\n".join([",".join(cols)] + [",".join(r[c] for c in cols) for r in rows]) + "\n", encoding="utf-8")
+        self.fw("account", "add", "third", "--type", "taxable")
+        self.assertEqual({r["id"]: r["type"] for r in fw.read_rows(Path(self.d), "accounts.csv")},
+                         {"checking": "cash", "brokerage": "taxable", "third": "taxable"})
+
+    def test_a_byte_order_mark(self):
+        for name in ("accounts.csv", "balances.csv", "mail-senders.csv", "config.json"):
+            f = Path(self.d) / name
+            f.write_bytes(b"\xef\xbb\xbf" + f.read_bytes())
+        self.fw("account", "add", "third", "--type", "cash")
+        self.fw("balance", "set", "checking", "6000", "--as-of", "2026-10-05")
+        self.fw("config", "set", "birth_year", "1980")
+        self.fw("mail", "sender", "fund.example", "Other Fund")
+        self.assertEqual(self.ids(), ["checking", "brokerage", "third"])
+        self.assertEqual(self.ids("balances.csv", "value"), ["5000", "6000"])
+        self.assertIn("bank.example", (Path(self.d) / "mail-senders.csv").read_text(encoding="utf-8"))
+        self.assertIn("6,000.00", self.fw("networth"))
+
+    def test_what_cannot_be_read_is_left_alone(self):
+        add = ("account", "add", "third", "--type", "cash")
+        good = self.acc.read_bytes()
+        for bad, says in ((good.decode().encode("utf-16"), "not UTF-8"), (b"", "no column id"), (b"\0" * 90, "nothing was changed"),
+                          (good.replace(b",", b";"), "no column id"), (good.replace(b"last4", b"digits"), "no column last4"),
+                          (good[:-12], "cut off after 2 of 6"), (good + b"x,y,cash,Bank, Inc,,,\n", "8 values for 6 columns"),
+                          (good + b'x,y,cash,"' + b"a" * 140000 + b'",,\n', "field larger")):
+            self.acc.write_bytes(bad)
+            self.refused(*add, says=says)
+            self.refused("networth", says=says)
+        self.acc.write_bytes(good)
+        for bad in (b"", b"null", b"[]", b'{"targets": {', b"\x80\x81"):
+            (Path(self.d) / "config.json").write_bytes(bad)
+            self.refused("config", "set", "birth_year", "1980", says="nothing was changed", name="config.json")
+
+    def test_a_short_line_in_the_middle_is_fine(self):
+        self.acc.write_bytes(self.acc.read_bytes() + b"old,Old one,cash\n\n")
+        self.fw("account", "update", "old", "--note", "closed")
+        self.assertEqual(self.ids(), ["checking", "brokerage", "old"])
+
+    def test_an_import_is_all_or_nothing(self):
+        f = Path(self.tmp.name) / "in.csv"
+        f.write_text("date,account,value\n2026-10-02,checking,1\n2026-10-03,nobody,2\n", encoding="utf-8")
+        code, _, err = run("--data", self.d, "import", "balances", str(f))
+        self.assertEqual((code, self.ids("balances.csv", "value")), (2, ["5000"]), err)
+        f.write_text("date,account,value\n2026-10-02,checking,1\n2026-10-03,checking,2\n", encoding="utf-8")
+        self.fw("import", "balances", str(f))
+        self.assertEqual(self.ids("balances.csv", "value"), ["5000", "1", "2"])
+        (Path(self.d) / "balances.csv").unlink()  # a new file starts with its header
+        self.fw("import", "balances", str(f))
+        self.assertEqual(self.ids("balances.csv", "value"), ["1", "2"])
+
+    def test_a_failed_write_leaves_the_old_file(self):
+        before = self.acc.read_bytes()
+        with mock.patch.object(Path, "replace", side_effect=PermissionError(13, "in use", str(self.acc))):
+            code, _, err = run("--data", self.d, "account", "update", "checking", "--note", "x")
+        self.assertEqual((code, self.acc.read_bytes()), (2, before))
+        self.assertIn("close it in other programs", err)
+
+    def test_a_damaged_snapshot_and_log(self):
+        self.fw("networth", "--save")
+        snap = next((Path(self.d) / "snapshots").glob("*.json"))
+        (Path(self.d) / "methods.log").write_bytes(b"2026-10-01 config x\x80")
+        self.fw("config", "set", "birth_year", "1980")
+        self.assertEqual(len((Path(self.d) / "methods.log").read_bytes().splitlines()), 2)
+        self.fw("history")
+        snap.write_bytes(snap.read_bytes()[:30])
+        code, _, err = run("--data", self.d, "history")
+        self.assertEqual(code, 2)
+        self.assertIn("save it again", err)
 
 
 class RentalTests(unittest.TestCase):
