@@ -4,6 +4,13 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261230-2 · 2026-12-30 · `market fetch` checks the seam between two pulls (0.19.4)
+- because: a 4-for-1 split between two pulls left cached prices of 200 before new ones of 50, and nothing said so: `stats` then showed a drawdown of -82.8% instead of -31.1%. A ticker that had passed to another company made one file of the two. That a source rewrites its past after a split, and that tickers change hands, are from Khraisha, *Financial Data Engineering*, ch. 3 and 9; the check itself is ours.
+- files: scripts/fw_markets.py (`seam`, `join_prices`, `cmd_fetch`), references/markets.md (Commands), tests/test_fw.py (MarketFetchTest), version files
+- The days that both pulls hold are compared. The same prices: joined as before. One steady ratio over five shared days or more: the cached days are multiplied by it, and a line says so. Anything else is refused, nothing is written, and the message names the dates to pull. So a pull that only starts after the last cached day is now refused too.
+- Cached days after the pull are kept; they used to be dropped without a word. `--replace` works on a file that cannot be read.
+- 600 made-up tickers, two pulls each: before, 347 files were wrong without a warning (splits, dividends, another company). Now none is, apart from two where prices of 0.30 rounded to the cent leave 2%; 260 pulls were refused, 29 of them clean ones without a shared day.
+
 ### C-20261230-1 · 2026-12-30 · A young account gets a return, and zero has no minus sign (0.19.3)
 - because: `returns` stopped with "XIRR has no solution" for an account of a few weeks that had done well, since 5% in a week is more than 1000% a year, and the time-weighted return was not printed either. Under a year the XIRR was annualised, against the convention in references/valuation.md. An amount or percentage that rounds to nothing from below was printed as `$-0.00` and `-0.00%`. The comparison with an outside reference (the example in Excel's XIRR documentation, 37.34%) and the look for a negative zero are ideas from the evals of marketcalls/openalgo; its code was not read (harvest item oa-return-references).
 - files: scripts/fw.py (`fmt`, `pct`, `xirr`, `cmd_returns`), scripts/fw_markets.py (`pc`), references/valuation.md (Returns), tests/test_fw.py, version files
