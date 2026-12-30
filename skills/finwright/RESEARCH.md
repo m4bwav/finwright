@@ -84,6 +84,17 @@ Best sources (primary first): irs.gov newsroom, treasurydirect.gov/news, the fis
 
 Newest first. One entry per material finding; a quiet refresh gets one entry saying so. `Track` is subject, tooling, practice, or testing.
 
+### R-20261230-1 · 2026-12-30 · What tells that a REIT will cut its dividend
+- Summary: Stephanie Krewson-Kelly and R. Brad Thomas, *The Intelligent REIT Investor* (Wiley 2016): judge a REIT by FFO or AFFO, not earnings (p. 137 to 139); a payout over 1.0 is at risk (p. 31); of 128 payers in 2007, 84 cut within two years, and the cutters owed 7.23 times EBITDA against 5.67 (p. 127).
+- Own count from the SEC's open data: REITs with more than half their assets in buildings, a dividend and $100 million of assets; a cut is a yearly dividend a share over 5% lower in one of the next two years. 994 company-years, 2012 to 2023, 116, 130 and 97 REITs in three periods. Earnings were below the dividend in 80, 82 and 79% of them, and the cut rates hardly differed (14 against 12%, 34 against 24, 20 against 16). FFO, known for 932 of them, was below it in 23, 21 and 22%, and there 25, 57 and 33% cut, against 10, 27 and 15% where it covered; counting only REITs still listed, only cuts of over 10 or 25%, or a vanished company as a cut leaves it at 1.7 to 2.9 times over all years. The last period was run once, after the rest was set.
+- Debt did not repeat the book's gap. As a ranking of who cuts (0.5 is a coin): liabilities over EBITDA 0.56, 0.61 and 0.61; liabilities over gross assets 0.41, 0.57 and 0.56; dividend over FFO 0.62, 0.64 and 0.56; dividend over operating cash flow 0.70, 0.67 and 0.53. Nothing is strong: no single figure makes a dividend safe.
+- Taxes: on 864 made-up cases of `FW placement`, taxing the dividend as income less a fifth changed the answer in 6 to 14% of them by bracket (at worst it cost 0.1 of the amount over 30 years in the 22% bracket and 0.3 in the 37% one), so a sentence and no flag.
+- Cautions: FFO is computed here from tagged statements and leaves out joint ventures; companies that vanished before the next report are not counted, and some of those were the worst; 2016 to 2020 holds the pandemic; debt due soon and price are not in the test. Fees and exits of non-traded REITs (p. 92 to 95) are the book's word, from 2016. Its sector timing and "yield on cost" were left out: its own table contradicts the first, and the second counts what is past.
+- Track: subject
+- Sources: https://data.sec.gov/api/xbrl/frames/ and https://data.sec.gov/submissions/ (read 2026-12-30)
+- Magnitude: 0.2
+- Applied: C-20261230-3
+
 ### R-20261222-1 · 2026-12-22 · What owners of one-unit rentals pay for upkeep, against the 5% in `rental`
 - Summary: Rental Housing Finance Survey (Census and HUD), public files, one-unit homes let long term, weighted: repairs, grounds and capital works took 30.1, 30.4 and 29.9% of rent in the 2018, 2021 and 2024 surveys (costs of the year before; 409, 299 and 159 homes with every answer). Best simple rule: $2,200 a year + 17% of rent (2023 dollars), fitted on 2018 and 2021, read once on 2024: 6% under in total, within 19% in each quarter of rents. All costs with tax and vacancy: 46 to 52% of rent before capital works, 66 to 72% with them. A hired manager took 8 to 9%.
 - Books read: Frank Gallinelli, What Every Real Estate Investor Needs to Know About Cash Flow (updated ed., 2016); J Scott and Dave Meyer, Real Estate by the Numbers (2022, ch. 45: capital works are the line investors underrate). Both give rules of thumb and no survey.
