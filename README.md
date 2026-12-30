@@ -39,6 +39,8 @@ In Claude Code:
 /plugin install finwright@finwright
 ```
 
+Google Antigravity: `agy plugin install https://github.com/m4bwav/finwright`. That brings the skills; the hooks in `hooks/` are written for Claude Code and do not load there.
+
 Restart the session so the guard hook loads. [Python 3.10 or newer](https://github.com/m4bwav/finwright/wiki/Install-Python) must be on the PATH (`python`, `python3` or `py`); on Windows the guard hook also needs the `sh` from [Git for Windows](https://github.com/m4bwav/finwright/wiki/Install-Git). New to this? Start with [Getting started](https://github.com/m4bwav/finwright/wiki/Getting-Started).
 
 ## Quick start
