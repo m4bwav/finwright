@@ -1095,6 +1095,50 @@ class DamagedRecords(Household):
         self.assertEqual([(r["id"], r["mine"]) for r in rows], [("checking", "keep"), ("brokerage", "keep"), ("third", "")])
         self.assertIn("hello", rows[0]["notes"])
 
+    def test_an_added_column_stays_in_the_lists_too(self):
+        self.fw("monarch", "map", "Everyday", "checking")
+        mbox = Path(self.d) / "in.eml"
+        mbox.write_bytes(b"From: Bank <statements@example.com>\nSubject: Your 401(k) statement\nMessage-ID: <1@x>\n"
+                         b"Date: Mon, 05 Jan 2026 10:00:00 +0000\n\nYour 401(k) plan statement is ready.\n")
+        scan = ("mail", "scan", str(mbox))
+        self.fw(*scan)
+        for name, cmds in {"monarch-map.csv": [("monarch", "map", "Savings", "checking"), ("monarch", "map", "Everyday", "brokerage")],
+                           "mail-senders.csv": [("mail", "sender", "fund.example", "Fund"), ("mail", "sender", "bank.example", "B")],
+                           "mail/mentions.csv": [scan]}.items():
+            f = Path(self.d) / name
+            lines = f.read_text(encoding="utf-8").splitlines()
+            f.write_text("\n".join([lines[0] + ",mine"] + [x + ",keep" for x in lines[1:]]) + "\n", encoding="utf-8")
+            for cmd in cmds:
+                self.fw(*cmd)
+                self.assertEqual(f.read_text(encoding="utf-8").count(",keep"), len(lines) - 1, cmd)
+
+    def test_a_column_that_stands_twice(self):
+        head, *rest = self.acc.read_text(encoding="utf-8").splitlines()
+        update = ("account", "update", "checking", "--note", "x")
+        for extra, cells, says in ((",name", ",Other", "holds name twice"), (",,", ",left,right", "line 2: a value stands"),
+                                   (",a,a", ",left,right", "line 2: a value stands")):
+            self.acc.write_text("\n".join([head + extra] + [x + cells for x in rest]) + "\n", encoding="utf-8")
+            self.refused(*update, says=says)
+        self.acc.write_text("\n".join([head + ",,"] + [x + ",," for x in rest]) + "\n", encoding="utf-8")
+        self.fw(*update)
+        self.assertEqual(self.ids(), ["checking", "brokerage"])
+
+    def test_a_locked_file_is_named_and_nothing_is_left_beside_it(self):
+        before = self.acc.read_bytes()
+        with mock.patch.object(Path, "replace", side_effect=PermissionError(13, "Access is denied", "accounts.csv.1.tmp")):
+            self.refused("account", "update", "checking", "--note", "x", says=f"no access to {self.acc.resolve()}:")
+        self.assertEqual((self.acc.read_bytes(), list(Path(self.d).glob("*.tmp"))), (before, []))
+
+    def test_an_import_that_cannot_be_read(self):
+        f = Path(self.d) / "in.csv"
+        for raw, says in (("date,account\n2026-01-01,checking\n".encode(), "no column value"),
+                          ("date,account,value\n2026-01-01,checking,5\n".encode("utf-16"), "not UTF-8"),
+                          ("date,account,value\n2026-01-01,checking,1,234.56\n".encode(), "4 values for 3 columns")):
+            f.write_bytes(raw)
+            before = (Path(self.d) / "balances.csv").read_bytes()
+            self.refused("import", "balances", str(f), says=says, name="in.csv")
+            self.assertEqual((Path(self.d) / "balances.csv").read_bytes(), before)
+
     def test_columns_in_another_order(self):
         rows = fw.read_rows(Path(self.d), "accounts.csv")
         cols = ["type", "id", "notes", "name", "last4", "institution"]

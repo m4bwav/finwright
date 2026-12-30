@@ -137,9 +137,14 @@ def read_text(f: Path) -> str:
 def write_text(f: Path, text: str) -> None:
     """The whole file or none of it: a crash or a full disk half way leaves the old one."""
     f = f.resolve()
-    tmp = f.with_name(f.name + ".tmp")
-    tmp.write_bytes(text.encode("utf-8"))
-    tmp.replace(f)
+    tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")  # its own name: two commands at once must not share one
+    try:
+        tmp.write_bytes(text.encode("utf-8"))
+        tmp.replace(f)
+    except PermissionError as e:
+        raise PermissionError(e.errno, e.strerror, str(f)) from None  # name the user's file, not ours beside it
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def read_json(f: Path, repair: str):
@@ -160,13 +165,21 @@ def read_table(f: Path, fields: list[str]) -> tuple[list[str], list[dict]]:
         if gone:
             raise FwError(f"{f}: the first line has no column {', '.join(gone)}; nothing was changed. It should hold "
                           f"{','.join(fields)}, with commas between them")
+        twice = {c for c in head if head.count(c) > 1}
+        if twice & set(fields):
+            raise FwError(f"{f}: the first line holds {', '.join(sorted(twice & set(fields)))} twice; nothing was changed. "
+                          "Rename or delete one of the columns")
         rows, last = [], len(head)
         for cells in lines:
             if not cells:
                 continue
             if len(cells) > len(head):
                 raise FwError(f"{f}, line {lines.line_num}: {len(cells)} values for {len(head)} columns; nothing was "
-                              "changed. Put a value that holds a comma in double quotes")
+                              "changed. Put a value that holds a comma in double quotes, or delete the empty cells "
+                              "behind the last column")
+            if twice and any(v for c, v in zip(head, cells) if c in twice):
+                raise FwError(f"{f}, line {lines.line_num}: a value stands in a column whose name is empty or there twice; "
+                              "nothing was changed. Give each such column its own name in the first line")
             last = len(cells)
             rows.append(dict(zip(head, cells + [""] * (len(head) - last))))
     except csv.Error as e:

@@ -29,6 +29,7 @@ from fw import (
     need_account,
     parse_date,
     read_rows,
+    read_table,
     replace_holdings,
     write_rows,
 )
@@ -38,17 +39,15 @@ def cmd_import_balances(args) -> None:
     d = data_dir(args)
     known = accounts(d)
     new = []  # all or nothing: a bad line in the middle must not leave the lines before it recorded
-    with open(args.file, newline="", encoding="utf-8-sig") as h:
-        for r in csv.DictReader(h):
-            acct = (r.get("account") or "").strip()
-            if acct not in known:
-                raise FwError(f"unknown account {acct!r} in {args.file}")
-            v = money(r["value"])
-            if known[acct]["type"] in LIABILITY_TYPES:
-                v = abs(v)
-            new.append({"date": parse_date(r["date"]).isoformat(), "account": acct, "value": str(v),
-                        "source": r.get("source") or args.source, "method": r.get("method", ""),
-                        "note": r.get("note", "")})
+    for r in read_table(Path(args.file), ["date", "account", "value"])[1]:
+        acct = r["account"].strip()
+        if acct not in known:
+            raise FwError(f"unknown account {acct!r} in {args.file}")
+        v = money(r["value"])
+        if known[acct]["type"] in LIABILITY_TYPES:
+            v = abs(v)
+        new.append({"date": parse_date(r["date"]).isoformat(), "account": acct, "value": str(v),
+                    "source": r.get("source") or args.source, "method": r.get("method", ""), "note": r.get("note", "")})
     append_rows(d, "balances.csv", new)
     print(f"imported {len(new)} balance row(s) from {args.file}")
 
@@ -71,8 +70,9 @@ def cmd_monarch_map(args) -> None:
     if not args.account:
         raise FwError("give the finwright account id to map it to")
     need_account(d, args.account)
-    m[args.name] = args.account
-    write_rows(d, "monarch-map.csv", [{"monarch": k, "account": v} for k, v in sorted(m.items())])
+    rows = {r["monarch"]: r for r in read_rows(d, "monarch-map.csv")}
+    rows[args.name] = {**rows.get(args.name, {}), "monarch": args.name, "account": args.account}
+    write_rows(d, "monarch-map.csv", [r for _, r in sorted(rows.items())])
     print(f"mapped {args.name!r} -> {args.account}")
 
 

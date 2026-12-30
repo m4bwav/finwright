@@ -150,11 +150,15 @@ def messages(path: Path, mailbox_name: str | None):
         raise FwError(f"{path.name}: give an .mbox, .eml or .jsonl file, or a folder of them")
 
 
-def sender_map(d: Path) -> dict[str, str]:
+def sender_rows(d: Path) -> dict[str, dict]:
     f = d / "mail-senders.csv"
     if not f.exists():
         return {}
-    return {r["domain"].lower().lstrip("@."): r["institution"] for r in read_table(f, SENDER_FIELDS)[1] if r["domain"]}
+    return {r["domain"].lower().lstrip("@."): r for r in read_table(f, SENDER_FIELDS)[1] if r["domain"]}
+
+
+def sender_map(d: Path) -> dict[str, str]:
+    return {k: r["institution"] for k, r in sender_rows(d).items()}
 
 
 def record_names(d: Path) -> list[tuple[str, str]]:
@@ -257,7 +261,7 @@ def cmd_mail_scan(args) -> None:
             if row:
                 hit += 1
                 new += row["key"] not in old
-                old[row["key"]] = row
+                old[row["key"]] = {**old.get(row["key"], {}), **row}  # columns the user added stay
     (d / "mail").mkdir(exist_ok=True)
     rows = sorted(old.values(), key=lambda r: (r["date"], r["key"]))
     write_table(d / "mail" / "mentions.csv", MENTION_FIELDS, rows)
@@ -268,9 +272,9 @@ def cmd_mail_scan(args) -> None:
 
 def cmd_mail_sender(args) -> None:
     d = data_dir(args)
-    rows = sender_map(d)
-    rows[args.domain.lower().lstrip("@.")] = args.institution
-    write_table(d / "mail-senders.csv", SENDER_FIELDS, [{"domain": k, "institution": v} for k, v in sorted(rows.items())])
+    rows, dom = sender_rows(d), args.domain.lower().lstrip("@.")
+    rows[dom] = {**rows.get(dom, {}), "institution": args.institution}
+    write_table(d / "mail-senders.csv", SENDER_FIELDS, [{**r, "domain": k} for k, r in sorted(rows.items())])
     print(f"{args.domain} -> {args.institution}; run `fw.py mail scan` again to apply it")
 
 
