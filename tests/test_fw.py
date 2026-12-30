@@ -1144,6 +1144,9 @@ class DamagedRecords(Household):
         f.write_text("date,account,value\n2026-10-02,checking,1\n2026-10-03,checking,2\n", encoding="utf-8")
         self.fw("import", "balances", str(f))
         self.assertEqual(self.ids("balances.csv", "value"), ["5000", "1", "2"])
+        (Path(self.d) / "balances.csv").unlink()  # a new file starts with its header
+        self.fw("import", "balances", str(f))
+        self.assertEqual(self.ids("balances.csv", "value"), ["1", "2"])
 
     def test_a_failed_write_leaves_the_old_file(self):
         before = self.acc.read_bytes()
