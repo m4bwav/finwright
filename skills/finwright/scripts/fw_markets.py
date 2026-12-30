@@ -34,6 +34,8 @@ from fw import DISCLAIMER, VERSION, FwError, data_dir, fmt, money, parse_date, t
 
 THIN = 30            # our number: fewer past cases than this and a base rate is called thin
 TRADING_DAYS = 252   # annualising factor for daily volatility
+SEAM_MIN = 5         # our number: shared days needed before a steady ratio is taken for a split or dividend
+SEAM_DAYS = 20       # our number: shared days nearest to the join that are compared
 BLOCK = 5            # our number: days per bootstrap block (a trading week)
 Z95 = 1.96           # two-sided 95% normal quantile, for the Wilson range on a count
 WINDOWS = (("1 day", 1), ("5 days", 5), ("1 month", 21), ("3 months", 63), ("1 year", 252))
@@ -262,6 +264,65 @@ def write_prices(path: Path, rows: list[dict]) -> None:
     tmp.replace(path)
 
 
+def seam(old: list[dict], new: list[dict]) -> tuple[Decimal, Decimal] | None:
+    """What to multiply the cached prices and volumes on one side of a pull by before the join, or None when
+    they are not one series. The source rewrites its whole history after a split or dividend, so the days that both
+    hold then differ by one steady ratio; two companies under one ticker differ by a ratio that wanders. `old` and `new`
+    are the same days, nearest to the join first."""
+    ratios = [n["close"] / o["close"] for o, n in zip(old, new)]
+    r = statistics.median(ratios)
+
+    def agrees(o, n) -> bool:
+        # half a cent of rounding on either side, less when the prices carry more decimals, and 0.05%
+        half = [min(Decimal("0.01"), Decimal(1).scaleb(p.as_tuple().exponent)) / 2 for p in (o["close"], n["close"])]
+        return abs(n["close"] - r * o["close"]) <= half[0] * r + half[1] + n["close"] / 2000
+    ok = [agrees(o, n) for o, n in zip(old, new)]
+    same = abs(r - 1) < Decimal("0.0001")
+    # one corrected day in ten may differ, never the one at the join; a few days alone prove only that nothing changed
+    if not ok[0] or ok.count(False) > (max(1, len(ok) // 10) if len(ok) >= SEAM_MIN else 0) or (len(ok) < SEAM_MIN and not same):
+        return None
+    vols = [n["volume"] / o["volume"] for o, n in zip(old, new) if o.get("volume") and n.get("volume")]
+    v = statistics.median(vols) if vols else Decimal(1)
+    return Decimal(1) if same else r, Decimal(1) if same or abs(v - 1) < Decimal("0.01") else v
+
+
+def join_prices(have: list[dict], new: list[dict], sym: str, out: Path) -> tuple[list[dict], list[str]]:
+    """The pull with the cached days before and after it, those rescaled where a split or dividend moved the adjusted
+    history, and a line on each rescaling. Refuses what may not be one series: a false jump there is a false crash."""
+    first, last, fresh = new[0]["date"], new[-1]["date"], {r["date"]: r for r in new}
+    shared = [r for r in have if r["date"] in fresh]
+    rows, said = list(new), []
+    for side, kept in (("older", [r for r in have if r["date"] < first]), ("newer", [r for r in have if r["date"] > last])):
+        if not kept:
+            continue
+        near = (shared if side == "older" else shared[::-1])[:SEAM_DAYS]
+        got = seam(near, [fresh[r["date"]] for r in near]) if near else None
+        if not got:
+            # a pull that reaches five cached days in settles it, unless this one did
+            reach = f"--start {have[-min(SEAM_MIN, len(have))]['date']}" if side == "older" else f"--end {have[min(SEAM_MIN, len(have)) - 1]['date']}"
+            if not near:
+                why = f"this pull ({first} to {last}) has no day in common with the {len(kept)} {side} days in {out}, so nothing shows that they are the same prices"
+            else:
+                rs = [fresh[r["date"]]["close"] / r["close"] for r in near]
+                why = (f"on the {len(near)} days that both hold, the new prices are {float(min(rs)):.4g} to {float(max(rs)):.4g} times the ones in {out}. "
+                       + ("Too few days to tell a split or dividend from another security" if len(near) < SEAM_MIN else
+                          "A split or dividend gives one steady number: the ticker may belong to another company now, or the file was joined wrongly before"))
+            whole = f"--start {min(first, have[0]['date'])}" + (f" --end {have[-1]['date']}" if have[-1]["date"] > last else "")
+            raise FwError(f"{sym}: not joined, nothing written: {why}. " + (f"Pull again with {reach}, or take" if len(near) < SEAM_MIN else "Take")
+                          + f" it all from one pull with {whole} --replace, or keep a second file with --out.")
+        price, vol = got
+        if price != 1:
+            for r in kept:
+                for k in COLS[1:]:
+                    if k in r:
+                        x = round(r[k] * (vol if k == "volume" else price), 0 if k == "volume" else 8)
+                        r[k] = Decimal(f"{x.normalize():f}")
+            said.append(f"  {len(kept)} {side} days in the file multiplied by {float(price):.6g}" + (f" (volume by {float(vol):.6g})" if vol != 1 else "")
+                        + ": a split or dividend since then moved the adjusted history.")
+        rows += kept
+    return sorted(rows, key=lambda r: r["date"]), said
+
+
 # ---------- commands ----------
 
 def cmd_stats(args) -> None:
@@ -388,14 +449,12 @@ def cmd_fetch(args) -> None:
     new = fetch_tiingo(sym, start, end, tiingo_key())
     if not new:
         raise FwError(f"Tiingo returned no prices for {sym} from {start} to {end}")
-    have = {r["date"]: r for r in read_prices(str(out))} if out.is_file() else {}
-    # Older cached days stay unless --replace; after a split or dividend, adjusted history shifts, so replace then.
-    merged = {**({} if args.replace else {d: r for d, r in have.items() if d < new[0]["date"]}),
-              **{r["date"]: r for r in new}}
-    rows = [merged[d] for d in sorted(merged)]
+    rows, said = (new, []) if args.replace or not out.is_file() else join_prices(read_prices(str(out)), new, sym, out)
     write_prices(out, rows)
     print(f"{sym}: {len(new)} days from Tiingo ({new[0]['date']} to {new[-1]['date']}), adjusted for splits and "
           f"dividends; {len(rows)} days in {out}")
+    for line in said:
+        print(line)
     print(f"  Next: fw.py market stats {out} --symbol {sym}. Tiingo data is for personal use; do not share the file.")
 
 
@@ -452,7 +511,7 @@ def add_parsers(sub) -> None:
     s.add_argument("--start")
     s.add_argument("--end", help="default today")
     s.add_argument("--out", help="CSV to write (default <data>/markets/<SYMBOL>.csv)")
-    s.add_argument("--replace", action="store_true", help="drop cached days older than this pull")
+    s.add_argument("--replace", action="store_true", help="keep this pull alone and drop the cached days outside it")
     s.set_defaults(fn=cmd_fetch)
     s = m.add_parser("key", help="save your Tiingo API token in the OS keyring (prompted, never echoed)")
     s.add_argument("--delete", action="store_true")

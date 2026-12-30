@@ -967,11 +967,110 @@ class MarketFetchTest(FwTest):
         self.assertIn("3 days in", out)
         rows = self.fm.read_prices(str(f))
         self.assertEqual([r["close"] for r in rows], [Decimal("10"), Decimal("11"), Decimal("12")])  # adjusted
-        self.reply = self.rows("2026-10-03", [13, 14])
+        self.reply = self.rows("2026-10-03", [12, 14])
         self.assertIn("4 days in", self.fw("market", "fetch", "ZZZT", "--start", "2026-10-03"))
-        self.assertEqual([r["close"] for r in self.fm.read_prices(str(f))][-2:], [Decimal("13"), Decimal("14")])
+        self.assertEqual([r["close"] for r in self.fm.read_prices(str(f))][-2:], [Decimal("12"), Decimal("14")])
         self.reply = self.rows("2026-10-04", [20, 21])
         self.assertIn("2 days in", self.fw("market", "fetch", "ZZZT", "--start", "2026-10-04", "--replace"))
+
+    def closes(self):
+        return [r["close"] for r in self.fm.read_prices(str(Path(self.d) / "markets" / "ZZZT.csv"))]
+
+    def pull(self, start, closes, *more, volume=1000):
+        """One `market fetch` answered with these closes, a day each from `start`: exit code and everything printed."""
+        self.reply = [{**r, "adjVolume": volume} for r in self.rows(start, closes)]
+        code, out, err = run("--data", self.d, "market", "fetch", "ZZZT", "--start", start,
+                             "--end", str(dt.date.fromisoformat(start) + dt.timedelta(days=len(closes) - 1)), *more)
+        return code, out + err
+
+    OLD = [100, 104, 101, 99, 103, 108, 110, 107]  # 1 to 8 October
+
+    def test_same_prices_join_without_a_word(self):
+        self.pull("2026-10-01", self.OLD)
+        code, said = self.pull("2026-10-04", self.OLD[3:] + [111])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.closes(), [Decimal(c) for c in self.OLD + [111]])
+        self.assertNotIn("moved the adjusted history", said)
+
+    def test_a_split_between_two_pulls_rescales_the_older_days(self):
+        self.pull("2026-10-01", self.OLD)
+        code, said = self.pull("2026-10-04", [c / 4 for c in self.OLD[3:]] + [28], volume=4000)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.closes(), [Decimal(str(c / 4)) for c in self.OLD] + [28])
+        first = self.fm.read_prices(str(Path(self.d) / "markets" / "ZZZT.csv"))[0]
+        self.assertEqual((first["open"], first["high"], first["low"], first["volume"]), (25, Decimal("25.25"), Decimal("24.75"), 4000))
+        self.assertIn("3 older days", said)
+        self.assertIn("0.25", said)
+
+    def test_a_dividend_between_two_pulls_rescales_prices_only(self):
+        self.pull("2026-10-01", self.OLD)
+        code, said = self.pull("2026-10-03", [round(c * .991, 6) for c in self.OLD[2:]], volume=1004)
+        self.assertEqual(code, 0)
+        self.assertAlmostEqual(float(self.closes()[0]), 99.1)
+        vols = [r["volume"] for r in self.fm.read_prices(str(Path(self.d) / "markets" / "ZZZT.csv"))]
+        self.assertEqual(vols, [1000] * 2 + [1004] * 6)  # a small correction of the volume is no split
+        self.assertIn("0.991", said)
+
+    def refused(self, start, closes, *words):
+        before = self.closes()
+        code, said = self.pull(start, closes)
+        self.assertNotEqual(code, 0, said)
+        self.assertEqual(self.closes(), before)  # nothing written
+        for w in words + ("--replace",):
+            self.assertIn(w, said)
+
+    def test_two_companies_are_not_joined(self):
+        self.pull("2026-10-01", self.OLD)
+        self.refused("2026-10-03", [20, 23, 21, 26, 25, 27, 28], "another company")
+
+    def test_a_wandering_ratio_is_refused_when_its_middle_fits(self):
+        self.pull("2026-10-01", self.OLD)
+        for ratios in ((.25, .2, .3, .24, .27, .25), (1, .99, 1.01, .985, 1.012, 1)):
+            self.refused("2026-10-03", [round(c * r, 4) for c, r in zip(self.OLD[2:], ratios)], "another company")
+
+    def test_a_file_joined_wrongly_before_is_refused(self):
+        self.pull("2026-10-01", [c * 4 for c in self.OLD[:3]] + self.OLD[3:])
+        self.refused("2026-10-03", self.OLD[2:], "joined wrongly", "--start 2026-10-01")
+        self.pull("2026-10-06", self.OLD, "--replace")
+        self.refused("2026-10-01", [90, 91, 92, 93, 94] + self.OLD[:5] + [self.OLD[5] * 4], "--start 2026-10-01 --end 2026-10-13")
+
+    def test_prices_in_whole_cents_and_tiny_changes(self):
+        cents = [.31, .33, .35, .32, .36, .37, .35, .34]
+        self.pull("2026-10-01", cents)
+        self.assertEqual(self.pull("2026-10-03", [.18, .16, .18, .19, .18, .17])[0], 0)  # a 2-for-1 split, rounded
+        self.assertAlmostEqual(float(self.closes()[0]), .155, delta=.003)
+        self.pull("2026-10-01", self.OLD, "--replace")
+        code, said = self.pull("2026-10-03", [round(c * 1.00005, 6) for c in self.OLD[2:]])
+        self.assertEqual((code, self.closes()[:2]), (0, [100, 104]))
+        self.assertNotIn("moved the adjusted history", said)
+
+    def test_no_shared_day_is_refused(self):
+        self.pull("2026-10-01", self.OLD)
+        self.refused("2026-10-09", [108, 109], "no day in common", "--start 2026-10-04")  # five days back from the last cached one
+        self.refused("2027-04-09", [30, 31], "no day in common")
+
+    def test_a_few_shared_days_cannot_prove_a_split(self):
+        self.pull("2026-10-01", self.OLD)
+        self.refused("2026-10-07", [110 / 4, 107 / 4, 28], "--start 2026-10-04")
+
+    def test_one_corrected_day_does_not_matter(self):
+        self.pull("2026-10-01", self.OLD)
+        code, _ = self.pull("2026-10-03", self.OLD[2:-1] + [105, 106])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.closes(), [Decimal(c) for c in self.OLD[:-1] + [105, 106]])
+
+    def test_days_after_the_pull_are_kept_too(self):
+        self.pull("2026-10-06", self.OLD)
+        self.assertEqual(self.pull("2026-10-01", [90, 91, 92, 93, 94] + self.OLD[:5])[0], 0)
+        self.assertEqual(self.closes(), [90, 91, 92, 93, 94] + self.OLD)
+        self.refused("2026-09-01", [80, 81], "no day in common")
+
+    def test_replace_takes_the_pull_alone(self):
+        self.pull("2026-10-01", self.OLD)
+        self.assertEqual(self.pull("2027-04-09", [30, 31], "--replace")[0], 0)
+        self.assertEqual(self.closes(), [30, 31])
+        (Path(self.d) / "markets" / "ZZZT.csv").write_text("date,close\n2026-10-01,5\n", encoding="utf-8")
+        self.assertEqual(self.pull("2027-04-09", [30, 31], "--replace")[0], 0)  # a file that cannot be read does not matter then
 
     def test_fetch_errors(self):
         import urllib.error
