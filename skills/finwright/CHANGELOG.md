@@ -9,7 +9,7 @@ Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (ID
 - files: scripts/fw_markets.py (`odd_days`, `warn_odd`, `read_prices`, `cmd_stats`, `cmd_bounce`, `cmd_range`), references/markets.md (Getting prices, How to answer), tests/test_fw.py (OddDaysTest), version files
 - `stats`, `bounce` and `range` print a line for a day that stands apart and is back the next morning, a close outside its own high and low, and an overnight jump without heavy trade; `stats` also for a file high or low far from its day, and with the volatility without the wrong days. The numbers themselves are unchanged.
 - With `close` and `adj close` in one file, the close came from the adjusted column and the high from the plain one, so an old split or years of dividends read as a fall. Now open, high and low follow the adjusted close.
-- A file downloaded from Nasdaq (`Close/Last`, dollar signs) is read; before it was refused.
+- A file downloaded from Nasdaq (`Close/Last`, dollar signs) is read; before it was refused. A price of `Infinity` is refused with its row; before it ended in a traceback.
 
 ### C-20261230-3 · 2026-12-30 · Property companies: FFO, not earnings, and what a private property deal needs asked (0.19.5)
 - because: R-20261230-1; new-listings.md had a method for banks, cyclical, declining and research-heavy firms and none for a REIT, whose earnings look too small for its dividend four years in five.

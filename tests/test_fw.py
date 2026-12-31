@@ -1222,6 +1222,12 @@ class OddDaysTest(Household):
         with self.assertRaises(fw.FwError):                                             # a decimal comma is refused, not read as 1250
             self.fm.read_prices(self.file([["2025-01-06", '"12,50"'], ["2025-01-07", '"12,75"']], "date,close"))
 
+    def test_a_price_that_is_no_number_is_refused(self):
+        for bad in ("Infinity", "-inf", "sNaN"):
+            for row in (["2025-01-07", 1, 2, 1, bad, 5], ["2025-01-07", 1, bad, 1, 1.5, 5]):
+                with self.subTest(bad=bad, row=row), self.assertRaises(fw.FwError):
+                    self.fm.read_prices(self.file([["2025-01-06", 1, 2, 1, 1.5, 5], row]))
+
 
 class MarketsTest(FwTest):
     """fw.py market: invented ticker ZZZT, prices built in the test, no network."""

@@ -79,6 +79,8 @@ def read_prices(path: str) -> list[dict]:
                     v = text(r, heads[k]) if k in heads else ""
                     if v.lower() not in empty:
                         row[k] = Decimal(v)
+                if not all(v.is_finite() for k, v in row.items() if k != "date"):
+                    raise ValueError("not a finite number")
             except (InvalidOperation, ValueError) as e:
                 raise FwError(f"{path}: bad row {r}: {e}") from None
             if row["close"] <= 0:
