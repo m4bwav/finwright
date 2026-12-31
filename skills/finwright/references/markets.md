@@ -4,11 +4,13 @@ Read this when the user asks what a stock will do next ("will it bounce Monday",
 
 ## Getting prices
 
-fw.py reads a daily price CSV with a header holding `date` and `close` (or `adj close`); `open`, `high`, `low` and `volume` add the gap, range and volume lines. Newest-first or oldest-first both work.
+fw.py reads a daily price CSV with a header holding `date` and `close` (or `adj close`); `open`, `high`, `low` and `volume` add the gap, range and volume lines. Newest-first or oldest-first both work, and so does the file that Nasdaq offers for download. With both `close` and `adj close` in the file, the adjusted one is used and open, high and low are brought to its scale.
 
 - `FW market fetch <ticker> [--years 5 | --start D] [--end D] [--replace]`: a read-only GET of Tiingo's end-of-day prices, adjusted for splits and dividends, into `<data>/markets/<TICKER>.csv`. Later pulls keep the cached days outside them and compare the days both hold: after a split or dividend the kept days are rescaled, and a line says so. Without five shared days, or when the prices do not differ by one steady ratio (another company may have the ticker now), nothing is written and the message gives the command to run. A file that a version before 0.19.4 joined from two pulls can still hold a false jump: fetch it once with `--start <its first day> --replace`. Tiingo's free plan allows about 50 requests an hour and is for personal use, so never share the file.
 - The key is the user's own free Tiingo token. `FW market key` prompts for it without echo and saves it in the OS keyring (needs `pip install keyring`); `TIINGO_API_KEY` in the shell works as a fallback. Never ask the user to paste the token into chat, never write it to a file, never put it in a URL.
 - Without a key, the user can download a CSV from their broker's history export or a data site and keep it in their data folder.
+
+- **One wrong price can carry every number.** `stats`, `bounce` and `range` name the days that may be wrong: a day that stands apart from both neighbours, a close outside its own high and low, an overnight jump without heavy trade (a split or spin-off the file is not adjusted for). Look such a day up in a second source, mend or delete the row, run again, and only then answer. No line is no proof: an error of a few percent, or one that lasts several days, is not seen.
 
 ## Commands
 
@@ -30,8 +32,9 @@ fw.py reads a daily price CSV with a header holding `date` and `close` (or `adj 
 2. Lead with the count and its range: "of N past drops this size, M were higher two days later (P%, 95% range L to H%); any day: Q%". If that range includes Q, or N is under 30, say it is a coin flip on this evidence, even when P looks far from 50%: 26 of 40 is 65% but its range of about 50 to 78% still holds a 53% any-day share. Compare with Q, never with 50%: a stock that rose on 56% of all days and on 60% of days after a drop shows no bounce. Consecutive drop days overlap, so a range that excludes Q is a lead to name with its count, not proof. Never present a coin flip as a likely outcome.
 3. Give the range as amounts in the user's own position ("a 5-to-95 range of roughly -12% to +11% over five days, about $X either way on your holding"), per rule 17. No risk labels.
 4. Scenarios, each with its evidence and what would prove it wrong (a close back above the prior high; earnings; lock-up date from `FW ipo`).
-5. Advice per rule 15: what you would do in their place, sized with `FW position` against investable assets; a sale with `market sale` for the tax side, never an order. Name what flips the call.
-6. End with the disclaimer: past moves, not a forecast, not personalised advice; they act at their own risk and could lose some or all of it.
+5. Say it when it matters: the ticker still trades, and that is why it was asked about. Companies that fell and were delisted are not in the file, so its record of getting back up is kinder than that of an average share.
+6. Advice per rule 15: what you would do in their place, sized with `FW position` against investable assets; a sale with `market sale` for the tax side, never an order. Name what flips the call.
+7. End with the disclaimer: past moves, not a forecast, not personalised advice; they act at their own risk and could lose some or all of it.
 
 ## Tax facts for a sale (check before quoting)
 

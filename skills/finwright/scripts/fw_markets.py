@@ -36,6 +36,10 @@ THIN = 30            # our number: fewer past cases than this and a base rate is
 TRADING_DAYS = 252   # annualising factor for daily volatility
 SEAM_MIN = 5         # our number: shared days needed before a steady ratio is taken for a split or dividend
 SEAM_DAYS = 20       # our number: shared days nearest to the join that are compared
+ODD_ROW = 0.10       # our number: a day whose whole row stands this far off (log), and is back the next morning
+ODD_CLOSE = 0.40     # our number: the same with closes alone, where a real scare looks alike
+ODD_STEP = 0.35      # our number: an overnight step that stays; 3 for 2 is 0.41, 2 for 1 is 0.69
+QUIET = 4            # our number: such a step on more than 4 times the usual trade is news (428 of 432 splits and 3 of 54 biotech days were under it)
 BLOCK = 5            # our number: days per bootstrap block (a trading week)
 Z95 = 1.96           # two-sided 95% normal quantile, for the Wilson range on a count
 WINDOWS = (("1 day", 1), ("5 days", 5), ("1 month", 21), ("3 months", 63), ("1 year", 252))
@@ -53,25 +57,44 @@ def read_prices(path: str) -> list[dict]:
         raise FwError(f"no price file at {path}")
     with p.open(newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
-        heads = {h.strip().lower(): h for h in reader.fieldnames or []}
+        heads = {h.strip().lower().replace("_", " ").replace("close/last", "close"): h for h in reader.fieldnames or [] if h}
+
+        def text(r: dict, h: str) -> str:
+            s = (r.get(h) or "").strip().lstrip("$")  # Nasdaq writes $1,234.50; 12,50 is no such number and stays an error
+            return s.replace(",", "") if re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d*)?", s) else s
+
+        empty = ("", "null", "nan", "-", "n/a")
         if "date" not in heads or not ({"close", "adj close"} & heads.keys()):
             raise FwError(f"{path}: need a header with date and close columns")
         ccol = heads.get("adj close") or heads["close"]
+        plain = heads["close"] if "adj close" in heads and "close" in heads else None
         rows = []
         for r in reader:
-            raw = (r.get(ccol) or "").strip()
-            if not raw or raw.lower() in ("null", "nan", "-"):
+            raw = text(r, ccol)
+            if raw.lower() in empty:
                 continue
             try:
                 row = {"date": parse_date(r[heads["date"]].strip()[:10]), "close": Decimal(raw)}
                 for k in ("open", "high", "low", "volume"):
-                    v = (r.get(heads[k]) or "").strip() if k in heads else ""
-                    if v and v.lower() not in ("null", "nan", "-"):
+                    v = text(r, heads[k]) if k in heads else ""
+                    if v.lower() not in empty:
                         row[k] = Decimal(v)
+                if not all(v.is_finite() for k, v in row.items() if k != "date"):
+                    raise ValueError("not a finite number")
             except (InvalidOperation, ValueError) as e:
                 raise FwError(f"{path}: bad row {r}: {e}") from None
             if row["close"] <= 0:
                 raise FwError(f"{path}: close must be positive on {row['date']}")
+            if plain:  # the adjusted close beside a plain open, high and low: bring them to one scale
+                try:
+                    k = row["close"] / Decimal(text(r, plain))
+                except (InvalidOperation, ZeroDivisionError):
+                    k = None
+                for c in ("open", "high", "low"):
+                    if c in row and k is not None:
+                        row[c] *= k
+                    else:
+                        row.pop(c, None)
             rows.append(row)
     rows.sort(key=lambda x: x["date"])
     if len(rows) < 2:
@@ -80,6 +103,71 @@ def read_prices(path: str) -> list[dict]:
         if a["date"] == b["date"]:
             raise FwError(f"{path}: {a['date']} appears twice")
     return rows
+
+
+def odd_days(rows: list[dict]) -> dict[str, list[dict]]:
+    """Days that may hold a wrong price, by kind. `row`: the day stands apart and the next one is back. `range`: the close lies
+    outside the day's own high and low. `spike`: the high or low of the whole file, far from that day's open and close.
+    `step`: an overnight jump that stays, without the heavy trade that news brings (or in a file without volumes)."""
+    out = {"row": [], "range": [], "spike": [], "step": []}
+    log = lambda a, b: math.log(float(a / b))  # noqa: E731
+    typical = statistics.median(abs(log(b["close"], a["close"])) for a, b in zip(rows, rows[1:]))
+    high, low = max(rows, key=lambda r: r.get("high", r["close"])), min(rows, key=lambda r: r.get("low", r["close"]))
+    for i, r in enumerate(rows):
+        c, o, h, lo = r["close"], r.get("open"), r.get("high"), r.get("low")
+        o, h, lo = (x if x and x > 0 else None for x in (o, h, lo))
+        if h and c > h * Decimal("1.005") or lo and c < lo * Decimal("0.995"):
+            out["range"].append(r)
+            continue
+        if o and (r is high and h and log(h, max(o, c)) > ODD_CLOSE or r is low and lo and log(min(o, c), lo) > ODD_CLOSE):
+            out["spike"].append(r)
+        if not i or c < 1 and rows[i - 1]["close"] < 1:  # under a dollar a cent is a large move
+            continue
+        if any(x and x[-1] is rows[i - 1] for x in (out["row"], out["range"])):  # the way back from a wrong day
+            continue
+        before = rows[i - 1]["close"]
+        move, after = log(c, before), rows[i + 1] if i + 1 < len(rows) else None
+        back = after is not None and abs(log(after["close"], before)) <= abs(move) / 3
+        if back and o and h and lo and h > lo:
+            near = h if move < 0 else lo  # the side of the day that lies nearest to its neighbours
+            reopen = after.get("open") or after["close"]
+            apart = all(log(near, x) * move > move * move / 2 for x in (before, after["close"]))
+            if abs(move) >= max(ODD_ROW, 8 * typical) and apart and reopen > 0 and abs(log(reopen, before)) <= abs(move) / 3:
+                out["row"].append(r)
+        elif back and abs(move) >= max(ODD_CLOSE, 8 * typical):
+            out["row"].append(r)
+        elif not back and abs(move) >= ODD_STEP and abs(log(o or c, before)) >= ODD_STEP:
+            usual = statistics.median([x.get("volume") or 0 for x in rows[max(0, i - 20):i]])
+            trade = float((r.get("volume") or 0) / usual) if usual > 0 else 0.0
+            if min(trade, trade * float(c / before)) <= QUIET:  # in shares or in dollars: a file may adjust the one and not the other
+                out["step"].append(r)
+    return out
+
+
+def warn_odd(rows: list[dict], effect: bool = False) -> None:
+    """Name the days that may be wrong, since one of them can carry every number above."""
+    odd, days = odd_days(rows), {r["date"]: i for i, r in enumerate(rows)}
+
+    def show(kind: str) -> str:
+        few = [f"{r['date']} ({'' if not days[r['date']] else fmt(rows[days[r['date']] - 1]['close']) + ' to '}{fmt(r['close'])})" for r in odd[kind][:3]]
+        return ", ".join(few) + (f" and {len(odd[kind]) - 3} more" if len(odd[kind]) > 3 else "")
+
+    if odd["row"]:
+        print(f"  Stands apart and is back the next day: {show('row')}. A wrong price, or a stock that hardly trades.")
+    if odd["range"]:
+        print(f"  Close outside that day's own high and low: {show('range')}.")
+    if odd["spike"] and effect:
+        print(f"  The file's high or low, far from that day's open and close: {show('spike')}.")
+    if odd["step"]:
+        quiet = any(r.get("volume") for r in rows)
+        print(f"  A jump overnight{', without heavy trade' if quiet else ''}: {show('step')}. "
+              f"{'Often' if quiet else 'Real news, or'} a split or spin-off that this file is not adjusted for.")
+    wrong = {r["date"] for k in ("row", "range") for r in odd[k]}
+    if any(v for k, v in odd.items() if k != "spike" or effect):
+        kept = [r for r in rows if r["date"] not in wrong]
+        new = realized_vol(returns(kept)) if effect and wrong and len(kept) > 2 else None
+        print("  Look these days up in a second source before you use the numbers above"
+              + (f"; without {'it' if len(wrong) == 1 else 'them'} the volatility of the whole file is {new * 100:.0f}%" if new else "") + ".")
 
 
 def returns(rows: list[dict]) -> list[float]:
@@ -350,6 +438,7 @@ def cmd_stats(args) -> None:
     avg = [f"{n}-day {fmt(v)} ({'above' if s['close'] > v else 'below'})" for n, v in s["sma"].items() if v]
     if avg:
         print("  Moving averages, close is: " + ", ".join(avg))
+    warn_odd(rows, effect=True)
     print(f"  {NOT_ADVICE} Command: fw.py market stats")
 
 
@@ -377,9 +466,12 @@ def cmd_bounce(args) -> None:
     drop = float(money(args.drop)) / 100
     if not 0 < drop < 1:
         raise FwError("--drop is a percent above 0 and below 100")
-    _print_bounce(args.symbol.upper() if args.symbol else Path(args.prices).stem, bounce(read_prices(args.prices), drop))
-    if args.benchmark:
-        _print_bounce(f"Benchmark {Path(args.benchmark).stem}", bounce(read_prices(args.benchmark), drop))
+    for label, path in ((args.symbol.upper() if args.symbol else Path(args.prices).stem, args.prices),
+                        (f"Benchmark {Path(args.benchmark).stem}" if args.benchmark else "", args.benchmark)):
+        if path:
+            rows = read_prices(path)
+            _print_bounce(label, bounce(rows, drop))
+            warn_odd(rows)
     print("  A share whose 95% range holds the any-day share is a coin flip, whatever the story. " + NOT_ADVICE
           + " Command: fw.py market bounce")
 
@@ -394,6 +486,7 @@ def cmd_range(args) -> None:
     for p, v in b["pcts"].items():
         print(f"  {p:>2}th percentile {pc(v):>7}  ({fmt((last * Decimal(str(1 + v))).quantize(Decimal('0.01')))})")
     print(f"  Ended higher in {b['up'] * 100:.0f}% of resamples.")
+    warn_odd(rows)
     print("  Assumes the past days in the file are a fair sample (drawn in five-day blocks); it misses news, "
           "earnings and regime changes, and a short history understates the tails. " + NOT_ADVICE
           + " Command: fw.py market range")

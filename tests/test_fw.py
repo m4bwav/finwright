@@ -1096,6 +1096,139 @@ class MarketFetchTest(FwTest):
         self.assertEqual(self.calls, [])
 
 
+class OddDaysTest(Household):
+    """One wrong price carries every number of a price file: the days that may be wrong are named."""
+    HEAD = "date,open,high,low,close,volume"
+
+    def setUp(self):
+        super().setUp()
+        import fw_markets
+        self.fm, self.n = fw_markets, 0
+
+    def calm(self, days=60):
+        d, out, c = dt.date(2025, 1, 6), [], 100.0
+        for i in range(days):
+            o, c = c, c * (1.01 if i % 2 else 0.992)
+            out.append([d.isoformat(), o, max(o, c) * 1.004, min(o, c) * 0.996, c, 1000])
+            d += dt.timedelta(days=3 if d.weekday() == 4 else 1)
+        return out
+
+    def file(self, rows, head=None):
+        self.n += 1
+        p = Path(self.d) / f"odd{self.n}.csv"
+        p.write_text("\n".join([head or self.HEAD] + [",".join(str(x) for x in r) for r in rows]) + "\n", encoding="utf-8")
+        return str(p)
+
+    def kinds(self, rows, head=None):
+        r = self.fm.read_prices(self.file(rows, head))
+        return {k: [x["date"].isoformat() for x in v] for k, v in self.fm.odd_days(r).items() if v}
+
+    @staticmethod
+    def times(row, k, volume=1):
+        return [row[0], *[x * k for x in row[1:5]], row[5] * volume]
+
+    def test_a_calm_file_is_silent(self):
+        self.assertEqual(self.kinds(self.calm()), {})
+        out = self.fw("market", "stats", self.file(self.calm()))
+        self.assertNotIn("second source", out)
+
+    def test_one_day_on_another_level(self):
+        for k in (0.5, 1.2, 0.001, 1000):
+            rows = self.calm(); rows[30] = self.times(rows[30], k)
+            self.assertEqual(self.kinds(rows), {"row": [rows[30][0]]}, k)
+
+    def test_a_scare_that_opened_where_it_had_closed_is_real(self):
+        rows = self.calm(); p = rows[29][4]
+        rows[30] = [rows[30][0], p * 0.99, p, p * 0.78, p * 0.8, 9000]
+        rows[31] = [rows[31][0], p * 0.85, p * 1.01, p * 0.84, p, 9000]
+        self.assertEqual(self.kinds(rows), {})
+
+    def test_every_guard_against_a_false_alarm(self):
+        def at(day, nxt, volume=1000):  # shares of the close before: open, high, low, close of the day and of the next one
+            rows = self.calm(); p = rows[29][4]
+            rows[30], rows[31] = ([rows[i][0], *[p * x for x in v], volume] for i, v in ((30, day), (31, nxt)))
+            return self.kinds(rows)
+        self.assertEqual(list(at((0.8, 0.82, 0.79, 0.81), (1, 1.01, 0.99, 1))), ["row"])
+        self.assertEqual(at((0.8, 0.82, 0.79, 0.81), (0.85, 1.01, 0.84, 1)), {})      # the next day opened low and climbed: it was real
+        self.assertEqual(at((0.99, 1, 0.79, 0.81), (1, 1.01, 0.99, 1)), {})           # the day itself fell from where it had closed
+        self.assertEqual(at((0.95, 0.96, 0.92, 0.93), (1, 1.01, 0.99, 1)), {})        # too small to tell
+        self.assertEqual(at((0.8, 0.8, 0.8, 0.8), (1, 1.01, 0.99, 1)), {})            # one price all day: hardly traded, so the larger step counts
+        self.assertEqual(list(at((0.5, 0.5, 0.5, 0.5), (1, 1.01, 0.99, 1))), ["row"])
+        self.assertNotIn("2025-02-17", at((0.9, 0.92, 0.55, 0.6), (0.6, 0.61, 0.59, 0.6)).get("step", []))  # a slide within the day is no split
+        self.assertEqual(at((0.9, 1.01, 0.55, 0.99), (1, 1.01, 0.99, 1)).get("spike"), ["2025-02-17"])
+
+    def test_a_wild_file_needs_a_larger_step(self):
+        for closes_only in (False, True):
+            rows, c = self.calm(), 100.0
+            for i, r in enumerate(rows):
+                o, c = c, c * (1.09 if i % 2 else 0.92)
+                r[1:5] = o, max(o, c) * 1.01, min(o, c) * 0.99, c
+            k = 1.8 if closes_only else 1.4
+            rows[30] = self.times(rows[30], k)
+            got = self.kinds([[r[0], r[4]] for r in rows], "date,close") if closes_only else self.kinds(rows)
+            self.assertNotIn("row", got, closes_only)
+
+    def test_cents_are_left_alone(self):
+        rows = [self.times(r, 0.001) for r in self.calm()]; rows[30] = self.times(rows[30], 2)
+        self.assertEqual(self.kinds(rows), {})
+
+    def test_close_outside_the_days_range(self):
+        for k in (0.5, 2):
+            rows = self.calm(); rows[30][4] *= k
+            self.assertEqual(self.kinds(rows), {"range": [rows[30][0]]})
+
+    def test_closes_alone_need_a_larger_step(self):
+        head = "date,close"
+        for k, want in ((0.5, True), (0.8, False)):
+            rows = [[r[0], r[4]] for r in self.calm()]; rows[30][1] *= k
+            self.assertEqual("row" in self.kinds(rows, head), want, k)
+
+    def test_a_split_in_the_file_and_news(self):
+        for k, volume, want in ((0.25, 4, True), (0.25, 1, True), (8, 1 / 8, True), (0.1, 10, True), (8, 1, True), (0.4, 30, False), (2.2, 30, False)):
+            rows = self.calm(); rows = rows[:30] + [self.times(rows[30], k, volume)] + [self.times(r, k) for r in rows[31:]]
+            self.assertEqual(self.kinds(rows), {"step": [rows[30][0]]} if want else {}, (k, volume))
+        rows = self.calm(); rows[-1] = self.times(rows[-1], 0.25)
+        self.assertEqual(self.kinds(rows), {"step": [rows[-1][0]]})                  # the split came on the last day
+        out = self.fw("market", "bounce", self.file([[r[0], r[4]] for r in rows], "date,close"), "--drop", "5")
+        self.assertIn("A jump overnight:", out); self.assertIn("Real news, or a split", out)
+        self.assertIn("Often a split", self.fw("market", "range", self.file(rows), "--days", "5"))
+
+    def test_the_files_high_far_from_its_day(self):
+        rows = self.calm(); rows[30][2] = 1000
+        self.assertEqual(self.kinds(rows), {"spike": [rows[30][0]]})
+        self.assertIn("The file's high or low", self.fw("market", "stats", self.file(rows)))
+        self.assertNotIn("second source", self.fw("market", "bounce", self.file(rows), "--drop", "5"))  # closes only there
+
+    def test_stats_says_what_the_day_does(self):
+        rows = self.calm(); rows[30] = self.times(rows[30], 0.001)
+        out = self.fw("market", "stats", self.file(rows))
+        self.assertIn(f"Stands apart and is back the next day: {rows[30][0]}", out)
+        self.assertIn("without it the volatility of the whole file is 14%", out)
+
+    def test_adjusted_close_beside_a_plain_high(self):
+        rows = [[*r, r[4]] for r in self.calm()]
+        for r in rows[:30]:
+            r[1:5] = [x * 4 for x in r[1:5]]                                            # before a 4 for 1 split, only the last column is adjusted
+        r = self.fm.read_prices(self.file(rows, "Date,Open,High,Low,Close,Volume,Adj Close"))
+        self.assertLess(float(r[0]["high"]), 102); self.assertLess(float(r[0]["low"]), 100); self.assertEqual(self.fm.odd_days(r)["step"], [])
+        self.assertGreater(self.fm.stats(r)["drawdown"], -0.1)
+        rows[5][4] = ""
+        self.assertNotIn("high", self.fm.read_prices(self.file(rows, "Date,Open,High,Low,Close,Volume,Adj Close"))[5])
+
+    def test_a_file_from_nasdaq(self):
+        rows = [["01/07/2025", '"$1,234.50"', '"1,000"', "$1200", "$1240", "$1190"], ["01/06/2025", "$1200", "N/A", "$1200", "$1240", "$1190"]]
+        r = self.fm.read_prices(self.file(rows, "Date, Close/Last, Volume, Open, High, Low"))
+        self.assertEqual((r[1]["close"], r[1]["volume"], "volume" in r[0]), (Decimal("1234.50"), Decimal(1000), False))
+        with self.assertRaises(fw.FwError):                                             # a decimal comma is refused, not read as 1250
+            self.fm.read_prices(self.file([["2025-01-06", '"12,50"'], ["2025-01-07", '"12,75"']], "date,close"))
+
+    def test_a_price_that_is_no_number_is_refused(self):
+        for bad in ("Infinity", "-inf", "sNaN"):
+            for row in (["2025-01-07", 1, 2, 1, bad, 5], ["2025-01-07", 1, bad, 1, 1.5, 5]):
+                with self.subTest(bad=bad, row=row), self.assertRaises(fw.FwError):
+                    self.fm.read_prices(self.file([["2025-01-06", 1, 2, 1, 1.5, 5], row]))
+
+
 class MarketsTest(FwTest):
     """fw.py market: invented ticker ZZZT, prices built in the test, no network."""
 
