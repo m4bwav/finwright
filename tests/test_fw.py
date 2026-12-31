@@ -1219,6 +1219,8 @@ class OddDaysTest(Household):
         rows = [["01/07/2025", '"$1,234.50"', '"1,000"', "$1200", "$1240", "$1190"], ["01/06/2025", "$1200", "N/A", "$1200", "$1240", "$1190"]]
         r = self.fm.read_prices(self.file(rows, "Date, Close/Last, Volume, Open, High, Low"))
         self.assertEqual((r[1]["close"], r[1]["volume"], "volume" in r[0]), (Decimal("1234.50"), Decimal(1000), False))
+        with self.assertRaises(fw.FwError):                                             # a decimal comma is refused, not read as 1250
+            self.fm.read_prices(self.file([["2025-01-06", '"12,50"'], ["2025-01-07", '"12,75"']], "date,close"))
 
 
 class MarketsTest(FwTest):

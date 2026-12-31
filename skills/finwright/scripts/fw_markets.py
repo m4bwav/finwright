@@ -58,7 +58,11 @@ def read_prices(path: str) -> list[dict]:
     with p.open(newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
         heads = {h.strip().lower().replace("_", " ").replace("close/last", "close"): h for h in reader.fieldnames or [] if h}
-        text = lambda r, h: (r.get(h) or "").strip().lstrip("$").replace(",", "")  # noqa: E731  (Nasdaq writes $1,234.50)
+
+        def text(r: dict, h: str) -> str:
+            s = (r.get(h) or "").strip().lstrip("$")  # Nasdaq writes $1,234.50; 12,50 is no such number and stays an error
+            return s.replace(",", "") if re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d*)?", s) else s
+
         empty = ("", "null", "nan", "-", "n/a")
         if "date" not in heads or not ({"close", "adj close"} & heads.keys()):
             raise FwError(f"{path}: need a header with date and close columns")
