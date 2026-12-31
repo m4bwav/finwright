@@ -84,6 +84,19 @@ Best sources (primary first): irs.gov newsroom, treasurydirect.gov/news, the fis
 
 Newest first. One entry per material finding; a quiet refresh gets one entry saying so. `Track` is subject, tooling, practice, or testing.
 
+### R-20261231-1 · 2026-12-31 · Wrong days in public price files, and what tells them from news
+- Summary: Tamer Khraisha, *Financial Data Engineering* (O'Reilly 2024), ch. 5: a misplaced decimal point is a common fault of price data, and rare errors can still move a result; a sample that lost its failures is biased. The checks and all counts are ours.
+- Read: seven public collections of daily prices on GitHub, 3,700 files, from US large companies to biotech and thinly traded Indian shares. The rules were set on the first two (505 S&P 500 companies 2013 to 2018, and about 1,000 US names to 2012 with a plain and an adjusted close); the volume rule was added after the third and fourth were seen (78 biotechs, 928 stocks known for large moves); the last two were run after that (463 US files, 767 Indian ones) and changed wording only.
+- One day on another level: 15 days in the 505 files, all on five dates and all back the next morning; one stock at half its price reads as 47% volatility instead of 17%. In the older US set 30 days, of which 24 are plain errors (eleven companies at half or two thirds of their price on the same two Mondays) and six are crisis days or thinly traded shares. In the Indian set most were thinly traded, hence "or a stock that hardly trades".
+- An overnight jump of more than a third that stays: of 435 splits and spin-offs, 428 came on at most four times the usual trade (in shares or in dollars, whichever is less); of 54 such days in the biotech files, all news by the look of them, three did. In the 505 files the five that were named are two share classes of one split and three spin-offs, not one real loss.
+- Lines per collection: 28 of 505 files, 47 of 1,003, 5 of 78, 50 of 463, 64 of 767, and 258 of the 928 large movers.
+- With a plain and an adjusted close in one file the drawdown was more than five points off in 324 of 999 files, up to 83 points, since the high was the plain one. Files whose highs are already adjusted for splits are off by dividends only.
+- Cautions: whether a day is wrong was judged by eye and by neighbours, not against a second source. An error under 10%, or one that lasts for days, is not seen. That a ticker the user asks about is a survivor is the book's rule; no number here tests it.
+- Track: subject
+- Sources: plotly/datasets, QuantSoftware/QuantSoftwareToolkit, antoinecarme/TimeSeriesData, willhjw/big_movers, sugia/tradeX, BennyThadikaran/eod2_data on GitHub (read 2026-12-31)
+- Magnitude: 0.2
+- Applied: C-20261231-1
+
 ### R-20261230-1 · 2026-12-30 · What tells that a REIT will cut its dividend
 - Summary: Stephanie Krewson-Kelly and R. Brad Thomas, *The Intelligent REIT Investor* (Wiley 2016): judge a REIT by FFO or AFFO, not earnings (p. 137 to 139); a payout over 1.0 is at risk (p. 31); of 128 payers in 2007, 84 cut within two years, and the cutters owed 7.23 times EBITDA against 5.67 (p. 127).
 - Own count from the SEC's open data: REITs with more than half their assets in buildings, a dividend and $100 million of assets; a cut is a yearly dividend a share over 5% lower in one of the next two years. 994 company-years, 2012 to 2023, 116, 130 and 97 REITs in three periods. Earnings were below the dividend in 80, 82 and 79% of them, and the cut rates hardly differed (14 against 12%, 34 against 24, 20 against 16). FFO, known for 932 of them, was below it in 23, 21 and 22%, and there 25, 57 and 33% cut, against 10, 27 and 15% where it covered; counting only REITs still listed, only cuts of over 10 or 25%, or a vanished company as a cut leaves it at 1.7 to 2.9 times over all years. The last period was run once, after the rest was set.
