@@ -706,9 +706,12 @@ ENCODING:USASCII
         self.assertEqual(rate("--insurance", "40", "--insurance-months", "0"), none)
         same = self.fw("loan-slice", "--loan", "100000", "--rate", "6", "--bigger", "150000", "--bigger-rate", "6")
         self.assertEqual(set(re.findall(r"costs ([\d.]+)%", same)), {"6.00"})
+        cheap = self.fw("loan-slice", "--loan", "100000", "--rate", "6", "--bigger", "120000", "--bigger-rate", "5")
+        self.assertIn("costs nothing", cheap)  # a lower rate on the bigger loan: it said "more than 600% a year"
+        self.assertNotIn("600%", cheap)
         base = ["loan-slice", "--loan", "80000", "--rate", "5", "--bigger", "90000", "--bigger-rate", "6"]
         for bad in (["--bigger", "80000"], ["--extra-costs", "10000"], ["--insurance-months", "12"], ["--move-in", "0"],
-                    ["--move-in", "361"], ["--rate", "-1"], ["--term", "0"]):
+                    ["--move-in", "361"], ["--rate", "-1"], ["--term", "0"], ["--rate", "nan"], ["--loan", "inf"]):
             self.assertEqual(run("--data", self.d, *base, *bad)[0], 2, bad)
 
     REFI = ["mortgage", "--balance", "300000", "--rate", "7", "--payment", "2129", "--as-of", "2026-10-01", "--refi-rate"]

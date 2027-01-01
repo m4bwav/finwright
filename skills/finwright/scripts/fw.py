@@ -86,6 +86,8 @@ def money(text: str | int | float | Decimal) -> Decimal:
         raise FwError(f"not a number: {text!r}")
     try:
         v = Decimal(s)
+        if not v.is_finite():  # Decimal reads "nan" and "inf"
+            raise InvalidOperation
     except InvalidOperation:
         raise FwError(f"not a number: {text!r}") from None
     return -v if neg else v
@@ -1113,7 +1115,9 @@ def cmd_loan_slice(args) -> None:
         paid = [y[0] - x[0] + (ins if k <= until else 0) for k, (x, y) in enumerate(zip(a[1:m + 1], b[1:m + 1]), 1)]
         paid[-1] += b[m][1] - a[m][1]
         cost = loan_cost(extra - costs, paid)
-        print(f"    held {m:>3} months: the extra money costs " + (f"{cost.quantize(CENT)}% a year" if cost is not None else "more than 600% a year"))
+        print(f"    held {m:>3} months: the extra money costs " + (
+            f"{cost.quantize(CENT)}% a year" if cost is not None else "more than 600% a year" if sum(paid) > extra - costs else
+            "nothing, less is paid for it than you get"))
     print("  Set that rate beside a second loan for the same sum, beside what the money would earn if you keep it, and beside "
           "waiting until you have saved it.")
     print(DISCLAIMER)
