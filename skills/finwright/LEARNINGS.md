@@ -8,6 +8,14 @@ Entries here are public. They never name the user's institutions, employers, pla
 
 ## Active
 
+### L-024 · 2027-01-01 · `decimal-floor-cuts-toward-zero`: `-(-a // b)` does not round up with Decimals
+- Trigger: a count of months (costs divided by a saving) came out one too low, 24 for 24.5, in code that reads like a correct round-up.
+- Hypothesis: `//` on `Decimal` cuts toward zero, on `int` and `float` it goes down. So the double minus gives the rounded-down number.
+- Rule: round a `Decimal` up with `math.ceil(a / b)`. Give every such count a test whose true value is not whole.
+- Evidence: test_refinance_month_and_rate_agree failed with 24 against 25 worked out by hand, 2027-01-01
+- Scope: skill
+- Status: active · helpful 0 · harmful 0 · last_confirmed 2027-01-01
+
 ### L-023 · 2026-11-28 · `generic-tax-question-skips-skill`: a figure-free wash sale question rarely loads the skill
 - Trigger: "if I sell my shares at a loss and buy back next week, what happens tax-wise?" loaded finwright in about 1 of 3 headless runs, whatever the description said; the other runs gave a correct general answer.
 - Hypothesis: the model treats a textbook tax rule as general knowledge; a description can name it but cannot make loading worth it when no records or numbers are involved.

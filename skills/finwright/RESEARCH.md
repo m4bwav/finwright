@@ -84,6 +84,17 @@ Best sources (primary first): irs.gov newsroom, treasurydirect.gov/news, the fis
 
 Newest first. One entry per material finding; a quiet refresh gets one entry saying so. `Track` is subject, tooling, practice, or testing.
 
+### R-20270101-1 · 2027-01-01 · When a refinance pays, and what the last slice of a loan costs
+- Summary: Brueggeman and Fisher, *Real Estate Finance and Investments* (14th ed., McGraw-Hill), ch. 6: the cost of the extra money in a bigger loan is the rate at which the difference in payments, and in what is owed at the end, repays the difference in money received; a refinance is an investment of its costs, judged over the time the loan is kept; costs that are borrowed raise the cost of the new loan. The same-money comparison and all counts below are ours.
+- Known answers: 80,000 at 12% against 90,000 at 13% over 25 years: 20.57% to the end, 20.83% when repaid after five years, and 23.18% and 24.67% with 1,100 more in fees. `loan-slice` gives all four.
+- The book judges a refinance by the return on its costs when the new, lower payment is paid. With a longer new loan that counts a debt paid back later as a gain, so here both loans get the larger payment, and costs paid in cash go into the old loan. Then the sign of the dollars and the new loan's rate with its costs say the same thing: in 2,600 made-up refinances they never disagreed.
+- The usual rule against that, for the 1,465 of the 2,600 with a new 360-month loan and a lower payment: median 16 months against 29; more than a year too early in 470, more than a year too late in 27; in 168 the costs are never made up.
+- A second calculation with closed formulas, 300 other loans: at most 0.20 dollars apart.
+- Cautions: the made-up loans (4.5% to 8.875%, half a year to 15 years old, costs of 1% to 4% of the balance, 0.125 to 2 points lower) are no sample of real offers, so the counts show the direction of the error and not how often it happens. Before tax.
+- Track: subject
+- Magnitude: 0.2
+- Applied: C-20270101-1
+
 ### R-20261231-1 · 2026-12-31 · Wrong days in public price files, and what tells them from news
 - Summary: Tamer Khraisha, *Financial Data Engineering* (O'Reilly 2024), ch. 5: a misplaced decimal point is a common fault of price data, and rare errors can still move a result; a sample that lost its failures is biased. The checks and all counts are ours.
 - Read: seven public collections of daily prices on GitHub, 3,700 files, from US large companies to biotech and thinly traded Indian shares. The rules were set on the first two (505 S&P 500 companies 2013 to 2018, and about 1,000 US names to 2012 with a plain and an adjusted close); the volume rule was added after the third and fourth were seen (78 biotechs, 928 stocks known for large moves); the last two were run after that (463 US files, 767 Indian ones) and changed wording only.

@@ -16,6 +16,7 @@ import csv
 import datetime as dt
 import io
 import json
+import math
 import os
 import re
 import sys
@@ -24,7 +25,7 @@ import urllib.request
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, getcontext
 from pathlib import Path
 
-VERSION = "0.19.6"
+VERSION = "0.20.0"
 getcontext().prec = 28
 CENT = Decimal("0.01")
 DISCLAIMER = ("Use at your own risk: guidance from your own records and published research, not a licensed "
@@ -85,6 +86,8 @@ def money(text: str | int | float | Decimal) -> Decimal:
         raise FwError(f"not a number: {text!r}")
     try:
         v = Decimal(s)
+        if not v.is_finite():  # Decimal reads "nan" and "inf"
+            raise InvalidOperation
     except InvalidOperation:
         raise FwError(f"not a number: {text!r}") from None
     return -v if neg else v
@@ -1002,7 +1005,121 @@ def cmd_mortgage(args) -> None:
               "interest is not itemized (most households take the standard deduction).")
         print(f"  Break-even: the advice flips when another use of the {fmt(lump)} returns more than {rate}% a "
               "year after tax at the same risk; below that, the prepayment wins.")
+    if args.refi_rate:
+        if extra or lump:
+            raise FwError("--refi-rate compares two loans: leave out --extra and --lump")
+        refinance(args, as_of, bal, rate, pay)
+    elif args.refi_term or args.refi_costs or args.roll_costs or args.move_in is not None:
+        raise FwError("these options need --refi-rate, the rate of the new loan")
     print("  Escrow (property tax, insurance) goes on after payoff; it is not in these figures.")
+    print(DISCLAIMER)
+
+
+def loan_path(bal: Decimal, rate: Decimal, payment: Decimal, months: int) -> list[tuple[Decimal, Decimal]]:
+    """(paid, still owed) after each month on a fixed-rate loan; zeros once it is gone. Index 0 is today."""
+    out = [(Decimal(0), bal)]
+    for _ in range(months):
+        i = (bal * rate / 1200).quantize(CENT, rounding=ROUND_HALF_UP)
+        if bal and payment <= i:
+            raise FwError("the payment does not cover the interest; a payment here is principal and interest only")
+        paid = min(payment, bal + i)
+        bal = bal + i - paid
+        if 0 < bal < 1:
+            paid, bal = paid + bal, Decimal(0)
+        out.append((paid, bal))
+    return out
+
+
+def loan_cost(got: Decimal, paid: list[Decimal]) -> Decimal | None:
+    """Yearly rate in percent, 12 times the monthly one as lenders quote it, at which `paid` month by month repays `got`.
+    None when it is under 0% or over 600%."""
+    def left(r: Decimal) -> Decimal:
+        v = got
+        for p in paid:
+            v = v * (1 + r) - p
+        return v
+    lo, hi = Decimal(0), Decimal("0.5")
+    if got <= 0 or left(lo) > 0 or left(hi) < 0:
+        return None
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if left(mid) < 0 else (lo, mid)
+    return lo * 1200
+
+
+def held_months(args, longest: int) -> list[int]:
+    if args.move_in is not None and args.move_in < 1:
+        raise FwError("--move-in is a number of months, 1 or more")
+    return [args.move_in] if args.move_in else [m for m in (36, 60, 84, 120) if m < longest] + [longest]
+
+
+def refinance(args, as_of: dt.date, bal: Decimal, rate: Decimal, pay: Decimal) -> None:
+    """What a new loan for the same debt saves by the month it ends. Both loans get the same money: each month the larger of
+    the two payments, and today the costs, which go into the old loan when the new one would take them in cash. Else a
+    longer loan looks cheaper only because less of it is paid back, and a cost paid today counts like one paid later."""
+    new_rate, costs = money(args.refi_rate), money(args.refi_costs or 0)
+    if not args.refi_term or args.refi_term < 1:
+        raise FwError("--refi-rate needs --refi-term, the months of the new loan, e.g. 360")
+    if new_rate < 0 or not Decimal(0) <= costs < bal:
+        raise FwError("--refi-rate cannot be negative, and --refi-costs must be under the balance")
+    debt, cash = (bal + costs, Decimal(0)) if args.roll_costs else (bal, costs)
+    new_pay = level_payment(debt, new_rate, args.refi_term)
+    both = max(pay, new_pay)
+    n_old, i_old = amortize(bal, rate, pay)
+    n_new, i_new = amortize(debt, new_rate, new_pay)
+    far = max(n_old, n_new, args.move_in or 0)
+    old, new = loan_path(bal - cash, rate, both, far), loan_path(debt, new_rate, both, far)
+    ahead, spent_old, spent_new = [-costs], Decimal(0), Decimal(0)
+    for (p0, b0), (p1, b1) in zip(old[1:], new[1:]):
+        spent_old, spent_new = spent_old + p0, spent_new + p1
+        ahead.append(spent_old + b0 - spent_new - b1)
+    print(f"  New loan: {fmt(debt)} at {new_rate}% for {args.refi_term} months, {fmt(new_pay)} a month, costs {fmt(costs)} "
+          + ("added to the loan" if args.roll_costs else "paid in cash"))
+    even = next((m for m, v in enumerate(ahead) if v >= 0), None)
+    print(f"  With {fmt(both)} a month paid on either loan" + (f", and the {fmt(cash)} paid into the old one instead" if cash else "") + ", the new one " + (
+        "never makes up for its costs" if even is None else "is ahead from the first month" if even < 2 else
+        f"has made up for its costs after {even} months ({month_after(as_of, even)})"))
+    for m in held_months(args, n_old):
+        cost = loan_cost(bal - cash, [p for p, _ in new[1:m]] + [new[m][0] + new[m][1]])
+        print(f"    loan ended after {m:>3} months: {fmt(abs(ahead[m])):>12} {'ahead' if ahead[m] >= 0 else 'behind'}"
+              + (f"; with its costs the new loan costs {cost.quantize(CENT)}% a year, against {rate}%" if cost is not None else ""))
+    if new_pay < pay and costs:
+        print(f"  Costs divided by the lower payment give {math.ceil(costs / (pay - new_pay))} months. That is the usual rule, and it counts "
+              "what is only paid back later as saved.")
+    if n_new > n_old:
+        more = i_new + costs - i_old
+        print(f"  Paying only {fmt(new_pay)} a month instead: paid off {n_new - n_old} month{'s' * (n_new - n_old > 1)} later than now, and "
+              f"{fmt(abs(more))} {'more' if more > 0 else 'less'} in interest and costs over the whole loan.")
+
+
+def cmd_loan_slice(args) -> None:
+    """The cost of only the extra dollars when a bigger loan has a higher rate."""
+    small, big, r0, r1 = (money(x) for x in (args.loan, args.bigger, args.rate, args.bigger_rate))
+    costs, ins = money(args.extra_costs or 0), money(args.insurance or 0)
+    extra = big - small
+    if small <= 0 or extra <= 0 or min(r0, r1, costs, ins) < 0 or args.term < 1:
+        raise FwError("--bigger must be more than --loan, and no rate, cost or term may be negative")
+    if costs >= extra:
+        raise FwError("--extra-costs eat up the extra money: take the smaller loan")
+    if args.insurance_months is not None and not ins:
+        raise FwError("--insurance-months needs --insurance, the amount a month")
+    p0, p1 = level_payment(small, r0, args.term), level_payment(big, r1, args.term)
+    a, b = loan_path(small, r0, p0, args.term), loan_path(big, r1, p1, args.term)
+    until = args.term if args.insurance_months is None else args.insurance_months
+    print(f"{fmt(small)} at {r0}%: {fmt(p0)} a month. {fmt(big)} at {r1}%: {fmt(p1)} a month, {args.term} months each")
+    print(f"  The extra {fmt(extra)} takes {fmt(p1 - p0)} more a month" + (f", and {fmt(ins)} mortgage insurance for {until} months" if ins else "")
+          + (f", and {fmt(costs)} more at closing" if costs else ""))
+    for m in held_months(args, args.term):
+        if m > args.term:
+            raise FwError("--move-in is after the end of the loan")
+        paid = [y[0] - x[0] + (ins if k <= until else 0) for k, (x, y) in enumerate(zip(a[1:m + 1], b[1:m + 1]), 1)]
+        paid[-1] += b[m][1] - a[m][1]
+        cost = loan_cost(extra - costs, paid)
+        print(f"    held {m:>3} months: the extra money costs " + (
+            f"{cost.quantize(CENT)}% a year" if cost is not None else "more than 600% a year" if sum(paid) > extra - costs else
+            "nothing, less is paid for it than you get"))
+    print("  Set that rate beside a second loan for the same sum, beside what the money would earn if you keep it, and beside "
+          "waiting until you have saved it.")
     print(DISCLAIMER)
 
 
@@ -1649,8 +1766,24 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--account")
     s.add_argument("--extra", help="extra principal each month")
     s.add_argument("--lump", help="a one-time prepayment now")
+    s.add_argument("--refi-rate", help="rate of a new loan for the same debt: is refinancing worth it, and from when")
+    s.add_argument("--refi-term", type=int, help="months of the new loan, e.g. 360")
+    s.add_argument("--refi-costs", help="all costs of the new loan, and a prepayment penalty on the old one")
+    s.add_argument("--roll-costs", action="store_true", help="the costs are added to the new loan, not paid in cash")
+    s.add_argument("--move-in", type=int, metavar="MONTHS", help="months until you expect to sell or refinance again (default: a few)")
     s.add_argument("--as-of")
     s.set_defaults(fn=cmd_mortgage)
+    s = sub.add_parser("loan-slice", help="what only the extra dollars cost when a bigger loan has a higher rate")
+    s.add_argument("--loan", required=True, help="the smaller loan")
+    s.add_argument("--rate", required=True, help="its yearly rate in percent")
+    s.add_argument("--bigger", required=True, help="the bigger loan")
+    s.add_argument("--bigger-rate", required=True)
+    s.add_argument("--term", type=int, default=360, help="months of both (default 360)")
+    s.add_argument("--extra-costs", help="what the bigger loan costs more at closing, points included")
+    s.add_argument("--insurance", help="mortgage insurance a month that only the bigger loan needs")
+    s.add_argument("--insurance-months", type=int, help="months until it ends (default: the whole term)")
+    s.add_argument("--move-in", type=int, metavar="MONTHS", help="months until you expect to sell or refinance (default: a few)")
+    s.set_defaults(fn=cmd_loan_slice)
     s = sub.add_parser("placement", help="after-tax result of holding stocks or bonds in the taxable account")
     s.add_argument("amount", help="dollars on each side")
     s.add_argument("--years", type=int, required=True)

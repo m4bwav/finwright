@@ -4,6 +4,13 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20270101-1 · 2027-01-01 · Is a refinance worth it, and what the last slice of a bigger loan costs (0.20.0)
+- because: R-20270101-1. `mortgage` knew one loan only, and the rule people use (costs divided by the lower payment) says yes too early.
+- files: scripts/fw.py (`refinance`, `loan_path`, `loan_cost`, `held_months`, `cmd_loan_slice`, options of `mortgage`), SKILL.md (Where the next dollar goes), references/next-dollar.md (Refinancing, and borrowing more), tests/test_fw.py, version files
+- `mortgage --refi-rate --refi-term --refi-costs [--roll-costs] [--move-in]`: the month from which the new loan is ahead with the same money paid on both, dollars ahead or behind by the month the loan ends, and its rate with the costs in it.
+- New `loan-slice`: the yearly cost of only the extra dollars when the bigger loan has the higher rate, with points and mortgage insurance.
+- `mortgage` without the new options prints what it printed before.
+
 ### C-20261231-1 · 2026-12-31 · `market` names the days that may hold a wrong price (0.19.6)
 - because: R-20261231-1. A file with one close of half its value showed a volatility of 47% instead of 17%, and nothing said so.
 - files: scripts/fw_markets.py (`odd_days`, `warn_odd`, `read_prices`, `cmd_stats`, `cmd_bounce`, `cmd_range`), references/markets.md (Getting prices, How to answer), tests/test_fw.py (OddDaysTest), version files
