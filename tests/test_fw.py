@@ -685,6 +685,76 @@ ENCODING:USASCII
                              "--balance", "100000")[0], 2)  # payment below the interest
         self.assertEqual(run("--data", self.d, "mortgage", "--rate", "6", "--balance", "100")[0], 2)
 
+    def slice_rates(self, *args):
+        out = self.fw("loan-slice", "--loan", "80000", "--rate", "12", "--bigger", "90000", "--bigger-rate", "13", "--term", "300", *args)
+        return out, re.findall(r"held +(\d+) months: the extra money costs (?:more than )?([\d.]+)% a year", out)
+
+    def test_loan_slice_textbook_example(self):
+        # Brueggeman and Fisher, 14th ed., ch. 6: 20.57% over the full term, 20.83% when repaid after five years,
+        # and 23.18% and 24.67% with 1,100 more in fees
+        self.assertEqual([r for m, r in self.slice_rates()[1] if m in ("60", "300")], ["20.83", "20.57"])
+        out, rates = self.slice_rates("--extra-costs", "1100")
+        self.assertEqual([r for m, r in rates if m in ("60", "300")], ["24.67", "23.18"])
+        self.assertIn("and $1,100.00 more at closing", out)
+        self.assertEqual(self.slice_rates("--move-in", "60")[1], [("60", "20.83")])
+
+    def test_loan_slice_insurance_and_errors(self):
+        rate = lambda *a: float(self.slice_rates("--move-in", "120", *a)[1][0][1])
+        none, short, long = rate(), rate("--insurance", "40", "--insurance-months", "24"), rate("--insurance", "40")
+        self.assertTrue(none < short < long, (none, short, long))
+        self.assertEqual(rate("--insurance", "40", "--insurance-months", "120"), long)
+        self.assertEqual(rate("--insurance", "40", "--insurance-months", "0"), none)
+        same = self.fw("loan-slice", "--loan", "100000", "--rate", "6", "--bigger", "150000", "--bigger-rate", "6")
+        self.assertEqual(set(re.findall(r"costs ([\d.]+)%", same)), {"6.00"})
+        base = ["loan-slice", "--loan", "80000", "--rate", "5", "--bigger", "90000", "--bigger-rate", "6"]
+        for bad in (["--bigger", "80000"], ["--extra-costs", "10000"], ["--insurance-months", "12"], ["--move-in", "0"],
+                    ["--move-in", "361"], ["--rate", "-1"], ["--term", "0"]):
+            self.assertEqual(run("--data", self.d, *base, *bad)[0], 2, bad)
+
+    REFI = ["mortgage", "--balance", "300000", "--rate", "7", "--payment", "2129", "--as-of", "2026-10-01", "--refi-rate"]
+
+    def test_refinance_month_and_rate_agree(self):
+        for roll in ([], ["--roll-costs"]):
+            base = [*self.REFI, "6.125", "--refi-term", "360", "--refi-costs", "7500", *roll]
+            even = int(re.search(r"made up for its costs after (\d+) months", self.fw(*base))[1])
+            for month, word in ((even - 1, "behind"), (even, "ahead")):
+                out = self.fw(*base, "--move-in", str(month))
+                self.assertRegex(out, rf"ended after +{month} months: +\$[\d,.]+ {word}")
+                cost = float(re.search(r"new loan costs ([\d.]+)% a year, against 7%", out)[1])
+                self.assertTrue(cost >= 7 if word == "behind" else cost <= 7, (roll, month, cost))
+        out = self.fw(*self.REFI, "6.125", "--refi-term", "360", "--refi-costs", "7500")
+        self.assertIn("has made up for its costs after 41 months (2030-03)", out)
+        self.assertIn("Costs divided by the lower payment give 25 months", out)
+        self.assertIn("more in interest and costs over the whole loan", out)
+        self.assertIn("New loan: $307,500.00 at 6.125% for 360 months, $1,868.40 a month, costs $7,500.00 added to the loan",
+                      self.fw(*base))
+
+    def test_refinance_amount_by_hand(self):
+        # one month, no interest on the new loan: the old one costs 1% of (100,000 - 400), the new one only its 400
+        out = self.fw("mortgage", "--balance", "100000", "--rate", "12", "--payment", "1100", "--refi-rate", "0",
+                      "--refi-term", "200", "--refi-costs", "400", "--move-in", "1")
+        self.assertRegex(out, r"after +1 months: +\$596\.00 ahead")
+        self.assertIn("is ahead from the first month", out)
+
+    def test_refinance_worse_and_shorter(self):
+        worse = self.fw(*self.REFI, "7.5", "--refi-term", "360", "--refi-costs", "100")
+        self.assertIn("never makes up for its costs", worse)
+        self.assertNotIn(" ahead", worse)
+        short = self.fw(*self.REFI, "6", "--refi-term", "180", "--refi-costs", "5000")
+        self.assertIn("With $2,531.57 a month paid on either loan", short)
+        self.assertNotIn("usual rule", short)
+        self.assertNotIn("Paying only", short)
+        self.assertNotIn("New loan", self.fw(*self.REFI[:-1]))
+
+    def test_refinance_errors(self):
+        good = [*self.REFI, "6", "--refi-term", "360"]
+        self.assertEqual(run("--data", self.d, *good)[0], 0)
+        for bad in (good[:-2], [*good, "--lump", "1000"], [*good, "--extra", "50"], [*good, "--move-in", "0"],
+                    [*good, "--refi-costs", "300000"], [*good, "--refi-costs=-5"], [*self.REFI[:-1], "--refi-term", "360"],
+                    [*self.REFI[:-1], "--roll-costs"], [*self.REFI[:-1], "--move-in", "12"]):
+            code = run("--data", self.d, *bad)[0]
+            self.assertEqual(code, 2, bad)
+
     def test_placement_reproduces_published_tables(self):
         base = ["placement", "50000", "--years", "30", "--stock-return", "0.10", "--dividend", "0.015",
                 "--bond-return", "0.07", "--cap-gains", "0.15", "--income", "0.25"]
