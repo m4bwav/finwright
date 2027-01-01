@@ -14,6 +14,12 @@ Your own net worth records and checks, kept on your machine, with an AI agent do
   - money-weighted returns
   - contribution limits
   - Federal Reserve SCF benchmarks
+- **Before a decision:**
+  - `mortgage`: what paying extra saves, and from which month a refinance is ahead
+  - `loan-slice`: what only the extra dollars of a bigger loan cost
+  - `rental`: cash flow, cap rate and debt service coverage, at the leases' rent and at the upkeep owners report
+  - `compare`, `placement`, `goal`: where a sum earns most after tax, what belongs in the taxable account, the chance of reaching a target in time
+- **One share:** `market` gives past returns, volatility, what followed a fall, and the tax facts of a sale, and names days that may hold a wrong price. `position` holds a purchase against your records. `ipo`, `forward-value`, `normalize` and `distress` put numbers on a company.
 - **Old 401(k)s:** a tracked search per former employer, built on the free DOL, SSA and IRS routes.
 - **Accounts in your email:** scan exported mail (Gmail Takeout, Thunderbird, any mbox or .eml, or a mail connector's results) for statements, transfer letters, tax forms and plan notices, and see which institution holds what and for which job. Keeps no message bodies; never asks for an email password.
 - **What it never does:** log in to a bank, store a password or move money. It does recommend: after the numbers it says what it would do in your place and why, and you decide, at your own risk ([Use at your own risk](#use-at-your-own-risk)).
@@ -53,19 +59,20 @@ python skills/finwright/scripts/fw.py bond add --series I --issue 2022-01 --deno
 python skills/finwright/scripts/fw.py bond refresh
 python skills/finwright/scripts/fw.py networth --save
 python skills/finwright/scripts/fw.py history
+python skills/finwright/scripts/fw.py mortgage --balance 240000 --rate 6.875 --payment 1710 --refi-rate 5.75 --refi-term 360 --refi-costs 6500
 ```
 
-Or ask the agent: "do my net worth check". The skill walks through each account, tells you what to download, and runs the script.
+Or ask the agent: "do my net worth check". The skill walks through each account, tells you what to download, and runs the script. The wiki has each report and question with its output: [Your records](https://github.com/m4bwav/finwright/wiki/Your-Records) and [Questions about money](https://github.com/m4bwav/finwright/wiki/Money-Questions).
 
 ## Where your data lives
 
-`$FINWRIGHT_DATA` or `~/finwright-data`: plain CSV and JSON you can open in a spreadsheet. fw.py refuses to create it inside a git repository. Keep disk encryption on, and never put the folder in a repository or a synced folder without encrypting it first (age or SOPS).
+`$FINWRIGHT_DATA` or `~/finwright-data`: plain CSV and JSON you can open in a spreadsheet. fw.py refuses to create it inside a git repository. You may add columns and reorder them; a file it cannot read stops the command with the line, and nothing is written. Two commands use the network: `bond refresh` reads Treasury's public values, and `market fetch` reads prices from Tiingo with your own key. Keep disk encryption on, and never put the folder in a repository or a synced folder without encrypting it first (age or SOPS).
 
 Your own standing decisions and lessons can live in a private overlay, `~/.finwright/OVERLAY.md` (or the file named by `$FINWRIGHT_OVERLAY`). The skill reads it first and never copies it into the plugin.
 
 ## Layout
 
-- `skills/finwright/`: the skill (SKILL.md, references, `data/rates.json`, `scripts/fw.py`, its importers `scripts/fw_import.py` and the mail sweep `scripts/fw_mail.py`, evergreen companions).
+- `skills/finwright/`: the skill (SKILL.md, references, `data/rates.json`, `scripts/fw.py`, the modules `fw_import.py`, `fw_mail.py`, `fw_goals.py`, `fw_markets.py` and `fw_rental.py` beside it, evergreen companions).
 - `hooks/`: the consequential-action guard.
 - `research/`: the research reports the skill was built from (2026-10-12), every claim with a source.
 - `tests/`: unit tests for fw.py and the guard (`python tests/test_fw.py`, `python tests/test_fw_guard.py`). Invented numbers only.
