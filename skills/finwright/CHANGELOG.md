@@ -4,6 +4,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20270101-2 · 2027-01-01 · The protection checklist asks about the home itself (0.20.1)
+- because: Cheryl Mendelson, *Home Comforts*, ch. 71, asks it and the checklist did not; the three points were read at the source in the NAIC's guide for homeowners.
+- files: references/protection.md (Insurance questions, question 5; the estate questions move up by one), version files
+- Dwelling limit against the cost to rebuild, flood cover, and a list of belongings kept outside the house.
+
 ### C-20270101-1 · 2027-01-01 · Is a refinance worth it, and what the last slice of a bigger loan costs (0.20.0)
 - because: R-20270101-1. `mortgage` knew one loan only, and the rule people use (costs divided by the lower payment) says yes too early.
 - files: scripts/fw.py (`refinance`, `loan_path`, `loan_cost`, `held_months`, `cmd_loan_slice`, options of `mortgage`), SKILL.md (Where the next dollar goes), references/next-dollar.md (Refinancing, and borrowing more), tests/test_fw.py, version files
