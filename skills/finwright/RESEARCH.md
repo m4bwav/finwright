@@ -84,6 +84,15 @@ Best sources (primary first): irs.gov newsroom, treasurydirect.gov/news, the fis
 
 Newest first. One entry per material finding; a quiet refresh gets one entry saying so. `Track` is subject, tooling, practice, or testing.
 
+### R-20270101-2 · 2027-01-01 · The tax year of a side income, and three rules of thumb put to the test
+- Summary: order of the year and records from Glen Secor, *Tax Savvy for Small Business* (23rd ed., Nolo 2025), ch. 4, 7, 14, 20; Stephen Fishman, *Deduct It!* (8th ed., Nolo 2012), ch. 3 and 15; Eric Tyson, *Small Business Taxes For Dummies* (4th ed., Wiley 2026), ch. 10; S corporation claims from Secor ch. 9 and M. J. Kohler, *The Tax and Legal Playbook* (2nd ed., 2019), ch. 4. Every limit and date comes from the IRS or the SSA.
+- Checked against a reference: the Tax-Calculator of the Policy Simulation Library (6.8.5) on 6,000 random households in both years (wages, a side profit or loss, other income, own deductions). 5,348 could be compared, none was off by more than a dollar; the other 652 are over the income line where the business income deduction needs wages and the kind of work, and there `side-tax` says so. The program has only a forecast for 2027, so its brackets, deduction, wage base and deduction line were set to the published ones first.
+- Rule "a small sideline beside a job owes less than $1,000" (Secor ch. 7 names a profit): at that profit it costs $706 to $1,754 in 12 households of 2027, and one of 12 stays under.
+- Rule "a third" (Kohler ch. 4) or "70 percent" (Secor ch. 9) as an S corporation salary: with $2,500 of costs and no other job, a third saves from $26,500 of profit, half from $37,500, 70 percent at no profit up to $190,000. The ratio decides the answer, and the IRS names none.
+- Errors in the books: self-employment tax without the factor of 92.35 percent, and health insurance said to lower it (Secor ch. 7). Everything Fishman says on entertainment is out of date.
+- Cautions: no capital gains rates, no credits but those given, no state tax, one business. The S corporation part agreed with the same program in 1,500 further random cases (2026, none off by more than a dollar).
+- Track: subject
+
 ### R-20270101-1 · 2027-01-01 · When a refinance pays, and what the last slice of a loan costs
 - Summary: Brueggeman and Fisher, *Real Estate Finance and Investments* (14th ed., McGraw-Hill), ch. 6: the cost of the extra money in a bigger loan is the rate at which the difference in payments, and in what is owed at the end, repays the difference in money received; a refinance is an investment of its costs, judged over the time the loan is kept; costs that are borrowed raise the cost of the new loan. The same-money comparison and all counts below are ours.
 - Known answers: 80,000 at 12% against 90,000 at 13% over 25 years: 20.57% to the end, 20.83% when repaid after five years, and 23.18% and 24.67% with 1,100 more in fees. `loan-slice` gives all four.

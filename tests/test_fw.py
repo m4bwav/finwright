@@ -1565,6 +1565,117 @@ class DamagedRecords(Household):
         self.assertIn("save it again", err)
 
 
+class SideTaxTests(unittest.TestCase):
+    BASE = ("side-tax", "--year", "2027", "--status", "single")
+
+    def out(self, *extra):
+        code, out, err = run(*self.BASE, *extra)
+        self.assertEqual(code, 0, err)
+        return out
+
+    def refuse(self, *extra):
+        code, out, err = run(*self.BASE, *extra)
+        self.assertEqual((code, out), (2, ""), err)
+        return err
+
+    def test_hand_computed_case(self):
+        # 20,000 x 0.9235 = 18,470; x 15.3% = 2,825.91, half 1,412.955; wages 60,000 - 16,600 = 43,400 taxable without it
+        # with it 61,987.045; deduction 20% of 18,587.045 = 3,717.409; taxable 58,269.636
+        # tax 5,987 + 22% of 6,244.636 = 7,360.82; without 1,280 + 12% of 30,600 = 4,952
+        out = self.out("--profit", "20000", "--wages", "60000", "--withheld", "4952")
+        self.assertIn("Self-employment tax $2,825.91", out)
+        self.assertIn("Income tax on it $2,408.82", out)
+        self.assertIn("a $3,717.41 business income deduction", out)
+        self.assertIn("Together $5,234.73 = 26.2% of the profit", out)
+        # total 10,186.73, 90% = 9,168.06, less 4,952 = 4,216.06
+        self.assertIn("pay $4,216.06 beyond withholding (90% of this year's tax)", out)
+        self.assertIn("2027-04-15  $1,054.02", out)
+        self.assertIn("2028-01-18  $1,054.00", out)  # a Saturday, a Sunday and Martin Luther King Jr. Day before it
+        self.assertIn("Still open at filing in April: $1,018.67", out)
+
+    def test_the_smaller_target_and_the_110_percent(self):
+        base = ("--profit", "20000", "--wages", "60000", "--withheld", "4952", "--paychecks", "10")
+        out = self.out(*base, "--prior-tax", "6000", "--prior-agi", "150000")
+        self.assertIn("pay $1,048.00 beyond withholding (100% of last year's tax)", out)
+        self.assertIn("raise withholding by $104.80 for each of 10 paychecks", out)
+        self.assertIn("pay $1,648.00 beyond withholding (110% of last year's tax)",
+                      self.out(*base, "--prior-tax", "6000", "--prior-agi", "150001"))
+        self.assertIn("No payments needed: withholding reaches 100% of last year's tax",
+                      self.out(*base, "--prior-tax", "4900", "--prior-agi", "60000"))
+        self.assertIn("--prior-tax and --prior-agi go together", self.refuse(*base, "--prior-tax", "6000"))
+
+    def test_under_a_thousand_dollars_open(self):
+        out = self.out("--profit", "3000", "--wages", "60000", "--withheld", "4952")
+        self.assertIn("No payments needed: less than $1,000.00 is open", out)
+        self.assertNotIn("2027-04-15", out)
+        # 26,600 - 16,600 = 10,000 taxable, 1,000 of tax: exactly the line, so payments are due
+        self.assertIn("2027-04-15  $225.00", self.out("--profit", "0", "--other-income", "26600"))
+
+    def test_edges(self):
+        self.assertIn("Self-employment tax $0.00", self.out("--profit", "433"))  # 399.88 of net earnings
+        self.assertNotIn("Self-employment tax $0.00", self.out("--profit", "434"))
+        self.assertIn("A loss or no profit", self.out("--profit=-500", "--wages", "60000"))
+        self.assertNotIn("% of the profit", self.out("--profit", "0"))
+        # the day job fills the Social Security limit: 2.9% of 9,235 is left
+        self.assertIn("Self-employment tax $267.82, extra Medicare tax", self.out("--profit", "10000", "--wages", "230000"))
+        for bad in (("--profit", "nan"), ("--profit", "abc"), ("--profit", "5000", "--wages=-1"), ("--profit", "1e15"),
+                    ("--profit", "5000", "--spouse-wages", "9"), ("--profit", "5000", "--se-deductions", "6000"),
+                    ("--profit", "5000", "--paychecks", "0"), ("--profit", "5000", "--year", "2031")):
+            self.refuse(*bad)
+
+    def test_s_corporation(self):
+        out = self.out("--profit", "60000", "--s-corp-salary", "30000", "--s-corp-costs", "2500")
+        # payroll tax 30,000 x 15.3%; passed through 60,000 - 30,000 - 2,295 - 2,500
+        self.assertIn("payroll tax $4,590.00, running costs $2,500.00, passed through $25,205.00", out)
+        self.assertRegex(out, r"Saves \$[\d,.]+ a year")
+        out = self.out("--profit", "60000", "--wages", "195000", "--s-corp-salary", "30000", "--s-corp-costs", "0")
+        self.assertIn("No comparison: over the line", out)
+        out = self.out("--profit", "10000", "--wages", "192300", "--s-corp-salary", "5000", "--s-corp-costs", "0")
+        self.assertIn("still owes its 6.2%", out)
+        self.assertIn("more than the profit", self.refuse("--profit", "10000", "--s-corp-salary", "9000"))
+
+    def test_totals_a_second_program_agrees_with(self):
+        # 2026 totals that the Tax-Calculator (Policy Simulation Library, 6.8.5) gives to the dollar; the credit is taken off by hand
+        import fw_side
+        d, t = fw.Decimal, fw.load_rates()["income_tax"]["2026"]
+        # status, profit, wages, the spouse's wages, other income, own deductions, credits
+        for (status, *n), want in (
+            (('married_joint', 30000, 140000, 160000, 0, 0, 0), 59759),
+            (('single', 50000, 20000, 0, 45000, 0, 0), 20713),
+            (('head_of_household', 2000, 26000, 0, 0, 0, 0), 613),
+            (('single', 40000, 30000, 0, 0, 6000, 0), 10065),
+            (('single', 9000, 40000, 0, 0, 0, 2200), 2495),
+            (('single', 50000, 0, 0, 0, 0, 0), 9732),
+        ):
+            got = fw_side.federal_tax(t, status, *map(d, n[:4]), se_deductions=d(n[4]), credits=d(n[5]))["total"]
+            self.assertEqual(got.quantize(d(1)), want, (status, n))
+        # an S corporation: status, profit, salary, costs, wages of the day job; over the limit it pays its 6.2% again
+        for (status, *n), want in (
+            (('single', 45000, 36000, 1500, 150000), 41200),
+            (('married_joint', 400000, 200000, 3000, 0), 92217),
+        ):
+            self.assertEqual(fw_side.s_corp(t, status, *map(d, n))["total"].quantize(d(1)), want, (status, n))
+
+    def test_prior_income_line_when_filing_separately(self):
+        args = ("side-tax", "--year", "2027", "--status", "married_separate", "--profit", "40000", "--prior-tax", "5000", "--prior-agi", "80000")
+        self.assertIn("110% of last year's tax: $5,500.00", run(*args)[1])
+
+    def test_due_dates(self):
+        import fw_side
+        got = [[d.isoformat() for d in fw_side.due_dates(y)] for y in (2026, 2028)]
+        self.assertEqual(got[0], ["2026-04-15", "2026-06-15", "2026-09-15", "2027-01-15"])  # Form 1040-ES (2026)
+        self.assertEqual(got[1][0], "2028-04-18")  # a Saturday, then Emancipation Day kept on Monday the 17th
+
+    def test_brackets_add_up_to_the_published_table(self):
+        import fw_side
+        t = fw.load_rates()["income_tax"]
+        # base amounts printed beside the top bracket in Rev. Proc. 2026-35 and 2025-32
+        for year, want in (("2027", ("199237.75", "213290.50", "106645.25", "197360")), ("2026", ("192979.25", "206583.50", "103291.75", "191171"))):
+            for status, amount in zip(fw_side.STATUSES, want):
+                steps = t[year]["by_status"][status]["brackets"]
+                self.assertEqual(fw_side.bracket_tax(fw.Decimal(steps[-2][1]), steps), fw.Decimal(amount), (year, status))
+
+
 class RentalTests(unittest.TestCase):
     BASE = ("rental", "--price", "200000", "--rent", "2000", "--rate", "6", "--tax-rate", "2")
 

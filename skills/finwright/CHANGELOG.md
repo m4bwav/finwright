@@ -4,6 +4,12 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20270101-3 · 2027-01-01 · `side-tax`: what a side income costs, the quarterly payments, and when an S corporation pays (0.21.0)
+- because: R-20270101-2. The page on side income told the user what the rules are and left every sum to them.
+- files: scripts/fw_side.py (new), scripts/fw.py (registers it), data/rates.json (`income_tax` 2026 and 2027, `next_change`), references/self-employed.md (The tax year in order, What to set aside, An S corporation, Sources), SKILL.md (Side or self-employed income), AGENTS.md, README.md, tests/test_fw.py (SideTaxTests), version files
+- Federal tax with and without the side profit, its share of the profit, the smaller of the two penalty targets, four dates with weekends and holidays, the same sum as extra withholding, and an S corporation with the user's own salary and costs. It refuses a year without brackets.
+- Triggers unchanged, so evals were not re-run.
+
 ### C-20270101-2 · 2027-01-01 · The protection checklist asks about the home itself (0.20.1)
 - because: Cheryl Mendelson, *Home Comforts*, ch. 71, asks it and the checklist did not; the three points were read at the source in the NAIC's guide for homeowners.
 - files: references/protection.md (Insurance questions, question 5; the estate questions move up by one), version files
