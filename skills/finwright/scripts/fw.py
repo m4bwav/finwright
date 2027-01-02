@@ -25,7 +25,7 @@ import urllib.request
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, getcontext
 from pathlib import Path
 
-VERSION = "0.20.1"
+VERSION = "0.21.0"
 getcontext().prec = 28
 CENT = Decimal("0.01")
 DISCLAIMER = ("Use at your own risk: guidance from your own records and published research, not a licensed "
@@ -1569,6 +1569,7 @@ def build_parser() -> argparse.ArgumentParser:
     import fw_goals
     import fw_markets
     import fw_rental
+    import fw_side
     p = argparse.ArgumentParser(prog="fw.py", description=__doc__.split("\n")[0])
     p.add_argument("--data", help="data folder (default $FINWRIGHT_DATA or ~/finwright-data)")
     p.add_argument("--version", action="version", version=f"finwright {VERSION}")
@@ -1739,6 +1740,7 @@ def build_parser() -> argparse.ArgumentParser:
     fw_goals.add_parsers(sub)
     fw_markets.add_parsers(sub)
     fw_rental.add_parsers(sub)
+    fw_side.add_parsers(sub)
     ma = sub.add_parser("mail", help="find retirement-account mentions in exported mail (mbox, eml, jsonl)"
                         ).add_subparsers(dest="sub", required=True)
     s = ma.add_parser("scan", help="read exported mail and keep what mentions a retirement account")

@@ -4,6 +4,7 @@
   "next_change": {
     "i_bond_rate": {"date": "2027-05-01", "what": "I bond and EE bond rates for May 2027 to Oct 2027 issues"},
     "limits_2028": {"date": "2027-11-15", "what": "IRS 2028 401k and IRA limits (usually announced Oct to Nov); HSA 2028 due about May 2027"},
+    "income_tax_2028": {"date": "2027-11-15", "what": "2028 brackets, standard deduction and Social Security wage base (announced Oct to Nov) for side-tax"},
     "sb_value_files": {"date": "2027-06-01", "what": "Treasury savings bond value files cover redemption months through 2027-05 (checked 2026-12-18); the next semiannual release extends them"}
   },
   "limits": {
@@ -62,6 +63,68 @@
         "Net investment income tax of 3.8% applies on top above modified AGI of $200,000 (single, head of household), $250,000 (joint) or $125,000 (separate); IRC 1411, not indexed.",
         "Short-term gains are taxed as ordinary income."
       ]
+    }
+  },
+  "income_tax": {
+    "2027": {
+      "source": "https://www.irs.gov/pub/irs-drop/rp-26-35.pdf (Rev. Proc. 2026-35, sections 3.01, 3.15, 3.28); wage base https://www.ssa.gov/oact/cola/cbb.html",
+      "checked": "2027-01-01",
+      "what": "Ordinary brackets as [rate percent, taxable income up to which it applies], standard deduction, and the taxable income up to which the 20% business income deduction (IRC 199A) needs no wage or service test.",
+      "ss_wage_base": "192300",
+      "qbi_minimum_income": "1030",
+      "qbi_minimum": "415",
+      "by_status": {
+        "single": {
+          "standard_deduction": "16600",
+          "qbi_threshold": "208300",
+          "brackets": [["10", "12800"], ["12", "52025"], ["22", "109125"], ["24", "208325"], ["32", "264550"], ["35", "661375"], ["37", null]]
+        },
+        "married_joint": {
+          "standard_deduction": "33200",
+          "qbi_threshold": "416600",
+          "brackets": [["10", "25600"], ["12", "104050"], ["22", "218250"], ["24", "416650"], ["32", "529100"], ["35", "793650"], ["37", null]]
+        },
+        "married_separate": {
+          "standard_deduction": "16600",
+          "qbi_threshold": "208325",
+          "brackets": [["10", "12800"], ["12", "52025"], ["22", "109125"], ["24", "208325"], ["32", "264550"], ["35", "396825"], ["37", null]]
+        },
+        "head_of_household": {
+          "standard_deduction": "24925",
+          "qbi_threshold": "208300",
+          "brackets": [["10", "18250"], ["12", "69650"], ["22", "109100"], ["24", "208300"], ["32", "264550"], ["35", "661350"], ["37", null]]
+        }
+      }
+    },
+    "2026": {
+      "source": "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf (Rev. Proc. 2025-32) and https://www.irs.gov/pub/irs-pdf/f1040es.pdf (Form 1040-ES 2026: brackets, deduction, wage base)",
+      "checked": "2027-01-01",
+      "what": "Ordinary brackets as [rate percent, taxable income up to which it applies], standard deduction, and the taxable income up to which the 20% business income deduction (IRC 199A) needs no wage or service test.",
+      "ss_wage_base": "184500",
+      "qbi_minimum_income": "1000",
+      "qbi_minimum": "400",
+      "by_status": {
+        "single": {
+          "standard_deduction": "16100",
+          "qbi_threshold": "201750",
+          "brackets": [["10", "12400"], ["12", "50400"], ["22", "105700"], ["24", "201775"], ["32", "256225"], ["35", "640600"], ["37", null]]
+        },
+        "married_joint": {
+          "standard_deduction": "32200",
+          "qbi_threshold": "403500",
+          "brackets": [["10", "24800"], ["12", "100800"], ["22", "211400"], ["24", "403550"], ["32", "512450"], ["35", "768700"], ["37", null]]
+        },
+        "married_separate": {
+          "standard_deduction": "16100",
+          "qbi_threshold": "201775",
+          "brackets": [["10", "12400"], ["12", "50400"], ["22", "105700"], ["24", "201775"], ["32", "256225"], ["35", "384350"], ["37", null]]
+        },
+        "head_of_household": {
+          "standard_deduction": "24150",
+          "qbi_threshold": "201750",
+          "brackets": [["10", "17700"], ["12", "67450"], ["22", "105700"], ["24", "201750"], ["32", "256200"], ["35", "640600"], ["37", null]]
+        }
+      }
     }
   },
   "savings_bond_rates": [

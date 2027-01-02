@@ -72,7 +72,7 @@ Your own standing decisions and lessons can live in a private overlay, `~/.finwr
 
 ## Layout
 
-- `skills/finwright/`: the skill (SKILL.md, references, `data/rates.json`, `scripts/fw.py`, the modules `fw_import.py`, `fw_mail.py`, `fw_goals.py`, `fw_markets.py` and `fw_rental.py` beside it, evergreen companions).
+- `skills/finwright/`: the skill (SKILL.md, references, `data/rates.json`, `scripts/fw.py`, the modules `fw_import.py`, `fw_mail.py`, `fw_goals.py`, `fw_markets.py`, `fw_rental.py` and `fw_side.py` beside it, evergreen companions).
 - `hooks/`: the consequential-action guard.
 - `research/`: the research reports the skill was built from (2026-10-12), every claim with a source.
 - `tests/`: unit tests for fw.py and the guard (`python tests/test_fw.py`, `python tests/test_fw_guard.py`). Invented numbers only.
