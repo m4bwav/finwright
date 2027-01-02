@@ -1660,6 +1660,38 @@ class SideTaxTests(unittest.TestCase):
         args = ("side-tax", "--year", "2027", "--status", "married_separate", "--profit", "40000", "--prior-tax", "5000", "--prior-agi", "80000")
         self.assertIn("110% of last year's tax: $5,500.00", run(*args)[1])
 
+    def test_figures_nobody_gave(self):
+        base = ("--profit", "20000", "--wages", "60000")
+        out = self.out(*base)
+        self.assertIn("Together $5,234.73 = 26.2% of the profit", out)
+        self.assertIn("--withheld is missing", out)
+        self.assertNotIn("2027-04-15", out)
+        self.assertIn("is unusual", self.out(*base, "--withheld", "0"))
+        self.assertNotIn("is unusual", self.out("--profit", "20000"))
+        out = self.out(*base, "--withheld", "4952", "--prior-tax", "0", "--prior-agi", "0")
+        self.assertIn("read as 'not known'", out)
+        self.assertIn("pay $4,216.06 beyond withholding (90% of this year's tax)", out)
+        self.assertIn("No payments needed: withholding reaches 100% of last year's tax",
+                      self.out(*base, "--withheld", "4952", "--prior-tax", "0", "--prior-agi", "9000"))
+        self.assertIn("has to be paid", self.refuse(*base, "--s-corp-salary", "0"))
+
+    def test_withholding_that_does_not_fit_the_job(self):
+        # the job alone costs 4,952 and both together 10,186.73
+        base = ("--profit", "20000", "--wages", "60000", "--withheld")
+        self.assertIn("more than the other income needs: that covers part of it, and $2,186.73 is left to set aside (10.9% of the profit)",
+                      self.out(*base, "8000"))
+        self.assertIn("$7,048.00 more than the other income needs: that covers part of it, and $0.00 is left", self.out(*base, "12000"))
+        self.assertIn("Withholding is $952.00 short for the other income alone", self.out(*base, "4000"))
+        self.assertNotIn("Withholding is", self.out(*base, "4952"))
+
+    def test_paychecks_of_a_year_that_is_over(self):
+        args = ("side-tax", "--year", "2026", "--status", "single", "--profit", "20000", "--paychecks", "2")
+        with mock.patch.object(fw, "today", lambda: fw.dt.date(2027, 1, 1)), mock.patch.dict(sys.modules):
+            sys.modules.pop("fw_side", None)
+            code, _, err = run(*args)
+        self.assertEqual(code, 2)
+        self.assertIn("2026 is over", err)
+
     def test_due_dates(self):
         import fw_side
         got = [[d.isoformat() for d in fw_side.due_dates(y)] for y in (2026, 2028)]

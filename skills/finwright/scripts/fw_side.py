@@ -117,8 +117,10 @@ def cmd_side_tax(args) -> None:
                           (("wages", "--wages"), ("spouse_wages", "--spouse-wages"), ("other_income", "--other-income")))
     if spouse and st != "married_joint":
         raise FwError("--spouse-wages goes with --status married_joint")
-    withheld, credits, sed = (amount(getattr(args, a), f) for a, f in
-                              (("withheld", "--withheld"), ("credits", "--credits"), ("se_deductions", "--se-deductions")))
+    credits, sed = amount(args.credits, "--credits"), amount(args.se_deductions, "--se-deductions")
+    withheld = None if args.withheld is None else amount(args.withheld, "--withheld")
+    if withheld is None and not own + spouse:
+        withheld = D(0)  # no pay, so nothing was withheld from it
     deduction = None if args.deduction is None else amount(args.deduction, "--deduction")
     if sed > max(profit, D(0)):
         raise FwError("--se-deductions cannot be more than the profit")
@@ -126,12 +128,16 @@ def cmd_side_tax(args) -> None:
         raise FwError("--prior-tax and --prior-agi go together (last year's total tax and adjusted gross income)")
     if args.paychecks is not None and args.paychecks < 1:
         raise FwError("--paychecks is the number of paychecks left this year, 1 or more")
+    if args.paychecks and year < today().year:
+        raise FwError(f"--paychecks: {year} is over, its withholding cannot be raised any more")
     kw = {"spouse": spouse, "other": other, "deduction": deduction, "credits": credits}
     a = federal_tax(t, st, profit, own, se_deductions=sed, **kw)
     b = federal_tax(t, st, D(0), own, **kw)
     cost = a["total"] - b["total"]
     if args.s_corp_salary is not None:
         salary, costs = amount(args.s_corp_salary, "--s-corp-salary"), amount(args.s_corp_costs, "--s-corp-costs")
+        if not salary:
+            raise FwError("--s-corp-salary must be more than zero: an owner who works for the company has to be paid for it")
         if sed:
             raise FwError("--se-deductions and --s-corp-salary cannot be compared in one run: leave one out")
         c = s_corp(t, st, profit, salary, costs, own, **kw)
@@ -155,18 +161,57 @@ def cmd_side_tax(args) -> None:
         more = federal_tax(t, st, profit + 1000, own, se_deductions=sed, **kw)["total"] - a["total"]
         print(f"  The next $1,000 of profit would cost {fmt(more)}")
     print("  State and city tax comes on top")
+    if withheld is None:
+        print("What to pay during the year")
+        print("  Not worked out: --withheld is missing (federal income tax withheld over the whole year, from a pay stub or the W-2)")
+    else:
+        payments(args, a, b, cost, profit, withheld, own + spouse, year)
+
+    if args.s_corp_salary is not None:
+        save = a["total"] - c["total"]
+        print("The same work through an S corporation")
+        print(f"  Salary {fmt(salary)}, payroll tax {fmt(c['employer'] + c['employee'])}, running costs {fmt(costs)}, passed through {fmt(c['rest'])}")
+        if a["qbi_over"] or c["qbi_over"]:
+            print("  No comparison: over the line above, the 20% deduction depends on the wages a business pays, and that decides the "
+                  "answer. Ask a CPA for this one")
+        else:
+            print(f"  {'Saves' if save >= 0 else 'Costs'} {fmt(abs(save))} a year against staying a sole owner")
+        print("  The salary has to be what you would pay somebody else for the work; the IRS accepts no fixed share of the profit")
+        if own + salary > D(t["ss_wage_base"]):
+            print("  The day job already fills the Social Security limit: the company still owes its 6.2% on the salary")
+    print("Plain cases only: no capital gains rates, no credits but --credits, no tax on investment income, no state tax. Use it to plan, not to file.")
+    print(DISCLAIMER)
+
+
+def payments(args, a: dict, b: dict, cost: Decimal, profit: Decimal, withheld: Decimal, pay: Decimal, year: int) -> None:
+    st = args.status
+    if pay and not withheld:
+        print(f"  Nothing withheld from {fmt(pay)} of wages is unusual: look at a pay stub before you use what follows")
+    elif profit > 0 and cost > 0 and abs(withheld - b["total"]) >= 100:
+        if withheld > b["total"]:
+            left = max(D(0), a["total"] - withheld)
+            print(f"  Withholding is {fmt(withheld - b['total'])} more than the other income needs: that covers part of it, and "
+                  f"{fmt(left)} is left to set aside ({share(left, profit)} of the profit)")
+        else:
+            print(f"  Withholding is {fmt(b['total'] - withheld)} short for the other income alone: set that aside too")
 
     print("What to pay during the year")
     print(f"  Whole federal tax {fmt(a['total'])}, withheld from pay {fmt(withheld)}, open {fmt(a['total'] - withheld)}")
     targets = [(a["total"] * D("0.9"), "90% of this year's tax")]
+    ptax = pagi = None
     if args.prior_tax is not None:
         ptax, pagi = amount(args.prior_tax, "--prior-tax"), amount(args.prior_agi, "--prior-agi", negative=True)
+        if not ptax and not pagi:
+            print("  --prior-tax 0 with --prior-agi 0 is read as 'not known' and left out. If last year's return (a full year) "
+                  "really showed no tax, no payments are needed")
+            ptax = None
+    if ptax is not None:
         high = pagi > PRIOR_AGI_LINE.get(st, D(150000))
         targets.append((ptax * (D("1.1") if high else 1), f"{'110' if high else '100'}% of last year's tax"))
         for v, name in targets:
             print(f"  {name}: {fmt(v)}")
     need, why = min(targets, key=lambda x: x[0])
-    if args.prior_tax is None:
+    if len(targets) == 1:
         print(f"  {why}: {fmt(need)}. Last year's tax may be a smaller target: give --prior-tax and --prior-agi")
     gap = cents(need - withheld)
     if a["total"] - withheld < NO_PAYMENT_UNDER:
@@ -188,25 +233,11 @@ def cmd_side_tax(args) -> None:
     rest = a["total"] - withheld - gap
     print(f"  Still open at filing in April: {fmt(rest)}" if rest >= 0 else f"  Refund at filing: {fmt(-rest)}")
 
-    if args.s_corp_salary is not None:
-        save = a["total"] - c["total"]
-        print("The same work through an S corporation")
-        print(f"  Salary {fmt(salary)}, payroll tax {fmt(c['employer'] + c['employee'])}, running costs {fmt(costs)}, passed through {fmt(c['rest'])}")
-        if a["qbi_over"] or c["qbi_over"]:
-            print("  No comparison: over the line above, the 20% deduction depends on the wages a business pays, and that decides the "
-                  "answer. Ask a CPA for this one")
-        else:
-            print(f"  {'Saves' if save >= 0 else 'Costs'} {fmt(abs(save))} a year against staying a sole owner")
-        print("  The salary has to be what you would pay somebody else for the work; the IRS accepts no fixed share of the profit")
-        if own + salary > D(t["ss_wage_base"]):
-            print("  The day job already fills the Social Security limit: the company still owes its 6.2% on the salary")
-    print("Plain cases only: no capital gains rates, no credits but --credits, no tax on investment income, no state tax. Use it to plan, not to file.")
-    print(DISCLAIMER)
-
 
 def add_parsers(sub) -> None:
     s = sub.add_parser("side-tax", help="federal tax on a side income: what to set aside, quarterly payments, S corporation check")
-    s.add_argument("--profit", required=True, help="net profit of the year after expenses (Schedule C line 31); a loss as --profit=-500")
+    s.add_argument("--profit", required=True, help="net profit of the year after expenses (Schedule C line 31); a loss as --profit=-500. Two spouses' sidelines may be "
+                   "added up while wages and profit stay under the Social Security limit")
     s.add_argument("--year", type=int, help="tax year (default this year)")
     s.add_argument("--status", choices=STATUSES, required=True, help="filing status")
     s.add_argument("--wages", default="0", help="W-2 wages of the person with the side income")
@@ -215,7 +246,7 @@ def add_parsers(sub) -> None:
     s.add_argument("--deduction", help="itemized deductions (default the standard deduction)")
     s.add_argument("--se-deductions", default="0", help="own health insurance and SEP or solo 401(k) contributions")
     s.add_argument("--credits", default="0", help="credits that lower the income tax (child tax credit and the like)")
-    s.add_argument("--withheld", default="0", help="federal income tax withheld from all pay over the whole year")
+    s.add_argument("--withheld", help="federal income tax withheld from all pay over the whole year (without it, no payments are worked out beside wages)")
     s.add_argument("--prior-tax", help="last year's total tax (Form 1040 line 24)")
     s.add_argument("--prior-agi", help="last year's adjusted gross income (Form 1040 line 11a)")
     s.add_argument("--paychecks", type=int, help="paychecks left this year, to turn the payments into withholding")
